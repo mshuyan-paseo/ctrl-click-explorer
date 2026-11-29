@@ -1,0 +1,62 @@
+import { spawn } from "node:child_process";
+import { win32 } from "node:path";
+import { inspectLocalPath } from "./local-path.ts";
+
+const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.windir ?? "C:\\Windows";
+const RUNDLL32 = win32.join(SYSTEM_ROOT, "System32", "rundll32.exe");
+const EXPLORER = win32.join(SYSTEM_ROOT, "explorer.exe");
+
+export type OpenDeps = { launch: (path: string, kind: "file" | "directory") => Promise<void> };
+
+/** Start a detached launcher and resolve as soon as the process is created. */
+function spawnDetached(executable: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    // No windowsHide/CREATE_NO_WINDOW here: for a folder target explorer.exe *is*
+    // the UI, and suppressing its window makes the click look like a no-op.
+    const child = spawn(executable, args, { stdio: "ignore", detached: true });
+    child.once("error", reject);
+    child.once("spawn", () => { child.unref(); resolve(); });
+  });
+}
+
+const viaExplorer = (path: string) => [EXPLORER, [path]] as const;
+const viaFileProtocolHandler = (path: string) => [RUNDLL32, ["url.dll,FileProtocolHandler", path]] as const;
+
+/**
+ * Files go through explorer.exe: it is the only entry point that reliably
+ * honours the per-user "always open with" choice (HKCU\...\FileExts\<ext>\
+ * UserChoice), which is how .md stays wired to Typora. Plain ShellExecute -
+ * rundll32, cmd start, Start-Process - resolves from HKCR instead and forgets
+ * that choice for some types.
+ *
+ * Folders only need a window, and "rundll32 url.dll,FileProtocolHandler" opens
+ * them noticeably faster because Explorer does not have to start first. Types
+ * with no handler still raise the Windows "how do you want to open this file?"
+ * picker on either path.
+ */
+async function launchWithShell(path: string, kind: "file" | "directory"): Promise<void> {
+  const [primaryExe, primaryArgs] = kind === "directory" ? viaFileProtocolHandler(path) : viaExplorer(path);
+  const [fallbackExe, fallbackArgs] = kind === "directory" ? viaExplorer(path) : viaFileProtocolHandler(path);
+  try {
+    await spawnDetached(primaryExe, [...primaryArgs]);
+  } catch (error) {
+    try {
+      await spawnDetached(fallbackExe, [...fallbackArgs]);
+    } catch {
+      throw new Error(`无法调用系统打开方式：${(error as Error).message}`);
+    }
+  }
+}
+
+/** Same work as openLocalPath with the launcher injected, so tests stay hermetic. */
+export async function openLocalPathWithDeps({ path }: { path: string }, deps: OpenDeps) {
+  // Reuse the resolve checks so missing or unreadable paths fail before we shell out.
+  const resolved = await inspectLocalPath({ path });
+  await deps.launch(resolved.path, resolved.kind);
+  return { path: resolved.path, kind: resolved.kind };
+}
+
+/** RPC handler: open the path the way a double click in Explorer would. */
+export async function openLocalPath({ path }: { path: string }) {
+  return openLocalPathWithDeps({ path }, { launch: launchWithShell });
+}
