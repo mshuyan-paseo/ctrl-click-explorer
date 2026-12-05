@@ -1,7 +1,7 @@
 {
   "id": "ctrl-click-explorer",
   "name": "点击用默认程序打开",
-  "description": "v0.1.1 · Windows 桌面端点击本地路径链接：用系统默认程序打开文件或目录（等同双击）；Ctrl+点击在文件管理器中定位；Linux 路径可按设置映射到本机后同样打开。",
+  "description": "v0.2.0 · Windows 桌面端点击本地路径链接：用系统默认程序打开文件或目录（等同双击）；Ctrl+点击在文件管理器中定位；Linux 路径可按设置映射到本机后同样打开。",
   "requirements": {
     "paseo": ">=0.16.0"
   }
