@@ -19,6 +19,7 @@ function harness(options = {}) {
       requests.push(path);
       return options.resolve ? options.resolve(path) : { path, directory: path, kind: 'directory' };
     },
+    ...(options.actions ?? {}),
   }, {
     document: doc,
     desktop,
@@ -128,3 +129,51 @@ test('only code-executing extensions require confirmation', () => {
     assert.equal(isExecutablePath(path), false, path);
   }
 });
+
+function withMappings(initial) {
+  let push;
+  const state = { stopped: 0 };
+  const actions = {
+    watchMappings(onChange) { push = onChange; if (initial) onChange(initial); return () => { state.stopped++; }; },
+  };
+  return { actions, state, push: (next) => push(next) };
+}
+
+test('Linux paths open through the mapped Windows path once mappings arrive', async () => {
+  const m = withMappings();
+  const h = harness({ actions: m.actions });
+  const before = h.click('/e/work/a.md');
+  assert.equal(before.prevented, false, 'no mappings yet: Paseo keeps the link');
+
+  m.push([{ linux: '/e/', windows: 'E:\\' }]);
+  const after = h.click('/e/work/%E4%B8%AD%E6%96%87.md:3');
+  await settled();
+  assert.equal(after.prevented, true);
+  assert.deepEqual(h.opens, ['E:\\work\\中文.md']);
+
+  const unmapped = h.click('/home/user/a.md');
+  assert.equal(unmapped.prevented, false, 'unmapped Linux paths stay with Paseo');
+  h.cleanup();
+  assert.equal(m.state.stopped, 1, 'cleanup stops the mapping subscription');
+});
+
+test('Ctrl+click on a mapped Linux path reveals the Windows file', async () => {
+  const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
+  const h = harness({ actions: m.actions, resolve: path => ({ path, directory: 'E:\\work', kind: 'file' }) });
+  h.click('file:///e/work/report.md', { ctrlKey: true });
+  await settled();
+  assert.deepEqual(h.requests, ['E:\\work\\report.md']);
+  assert.deepEqual(h.reveals, [{ editorId: 'explorer', workspacePath: 'E:\\work', filePath: 'E:\\work\\report.md' }]);
+  h.cleanup();
+});
+
+test('a missing mapped file explains which Linux path was translated', async () => {
+  const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
+  const h = harness({ actions: m.actions, open: async () => { throw new Error('目录或文件不存在，或无法访问（ENOENT）：E:\\gone.md'); } });
+  h.click('/e/gone.md'); await settled();
+  assert.match(h.errors[0], /ENOENT/);
+  assert.match(h.errors[0], /Linux 路径 \/e\/gone\.md/);
+  assert.match(h.errors[0], /调整映射/);
+  h.cleanup();
+});
+

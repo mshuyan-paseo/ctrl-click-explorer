@@ -14,3 +14,13 @@ test('remote installation loaded first cannot handle desktop-local links',async(
 test('a missing native identity bridge never falls back to a remote launcher',async()=>{const f=fixture();delete f.surface.desktop.invoke;const dispose=f.install('remote-host');await settled();f.click();await settled();assert.equal(f.listeners.length,0);assert.equal(f.opens.length,0);dispose();});
 test('cleanup while identity loads cannot install a handler later',async()=>{const f=fixture();let resolve;const dispose=f.install('desktop-local',()=>new Promise(r=>{resolve=r;}));dispose();resolve({serverId:'desktop-local'});await settled();assert.equal(f.listeners.length,0);});
 test('empty identities are not a match',async()=>{const f=fixture('');const dispose=f.install('');await settled();assert.equal(f.listeners.length,0);dispose();});
+test('only the desktop-local installation follows mappings and shows the settings screen',async()=>{
+ const f=fixture();const calls=[];
+ const install=id=>installClickExplorer({getDaemonIdentity:async()=>({serverId:id}),openPath:async()=>{},resolvePath:async()=>{throw Error('unused');},
+  watchMappings:()=>{calls.push(`watch:${id}`);return()=>calls.push(`unwatch:${id}`);},
+  registerLocalUi:()=>{calls.push(`ui:${id}`);return()=>calls.push(`unui:${id}`);}},f.surface);
+ const remote=install('remote-host');const local=install('desktop-local');await settled();
+ assert.deepEqual(calls,['watch:desktop-local','ui:desktop-local']);
+ remote();local();
+ assert.deepEqual(calls.slice(2),['unwatch:desktop-local','unui:desktop-local']);
+});

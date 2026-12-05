@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { parseLocalPath } from "../shared/local-path.ts";
+import { parseLinkTarget } from "../shared/local-path.ts";
+import type { PathMapping } from "../shared/path-mapping.ts";
 
 type ResolvedPath = { path: string; directory: string; kind: "directory" | "file" };
 type AskOptions = { kind?: "question" | "warning" | "error"; title?: string; okLabel?: string; cancelLabel?: string };
@@ -20,6 +21,10 @@ export type ClickExplorerActions = {
   openPath: (path: string) => Promise<unknown>;
   /** Locate the path in the file manager (Ctrl+click). */
   resolvePath: (path: string) => Promise<ResolvedPath>;
+  /** Follow this daemon's Linux-to-Windows path mappings; returns a stop function. */
+  watchMappings?: (onChange: (mappings: PathMapping[]) => void) => () => void;
+  /** Register UI that only makes sense on the desktop's own daemon; returns a cleanup. */
+  registerLocalUi?: () => () => void;
 };
 
 type Surface = {
@@ -73,6 +78,8 @@ export function installClickExplorer(
   let active = true;
   let busy = false;
   let listening = false;
+  let mappings: readonly PathMapping[] = [];
+  const stops: (() => void)[] = [];
 
   const reveal = async (path: string) => {
     const editor = desktop.editor;
@@ -91,8 +98,9 @@ export function installClickExplorer(
   const click = (event: MouseEvent) => {
     if (!event.isTrusted || event.button !== 0 || event.altKey || event.metaKey || event.shiftKey) return;
     const anchor = (event.target as Element | null)?.closest?.("a[href]");
-    const path = parseLocalPath(anchor?.getAttribute("href") ?? "");
-    if (!path) return;
+    const target = parseLinkTarget(anchor?.getAttribute("href") ?? "", mappings);
+    if (!target) return;
+    const { path, linuxPath } = target;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (busy) return;
@@ -107,7 +115,10 @@ export function installClickExplorer(
         if (!active) return;
         await actions.openPath(path);
       } catch (error) {
-        if (active) showError(`无法用系统默认程序打开\n${error instanceof Error ? error.message : String(error)}`);
+        if (!active) return;
+        const reason = error instanceof Error ? error.message : String(error);
+        const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${path}；如果本机位置不同，请在设置中调整映射。` : "";
+        showError(`无法用系统默认程序打开\n${reason}${origin}`);
       } finally { busy = false; }
     })();
   };
@@ -115,6 +126,8 @@ export function installClickExplorer(
     if (!active || listening) return;
     doc.addEventListener("click", click, true);
     listening = true;
+    if (actions.watchMappings) stops.push(actions.watchMappings((next) => { mappings = next; }));
+    if (actions.registerLocalUi) stops.push(actions.registerLocalUi());
   };
   if (actions.getDaemonIdentity) {
     // Every connected daemon can contribute this plugin. A renderer-global click
@@ -137,5 +150,6 @@ export function installClickExplorer(
   return () => {
     active = false;
     if (listening) doc.removeEventListener("click", click, true);
+    for (const stop of stops.splice(0)) stop();
   };
 }
