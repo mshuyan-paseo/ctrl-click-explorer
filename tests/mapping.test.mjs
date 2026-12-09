@@ -71,9 +71,10 @@ test('validates rows for the settings screen', () => {
   assert.match(result.errors[2].linux, /根目录/);
 });
 
-test('settings default to /e/ -> E:\\ and reject unnormalized stored values', () => {
+test('settings default to empty mappings and reject unnormalized stored values', () => {
   const parsed = pathMappingSettings.schema.parse({});
   assert.deepEqual(parsed.mappings, DEFAULT_PATH_MAPPINGS);
+  assert.deepEqual(parsed.mappings, []);
   assert.equal(pathMappingSettings.schema.safeParse({ mappings: [{ linux: '/e', windows: 'E:\\' }] }).success, false);
   assert.equal(pathMappingSettings.schema.safeParse({ mappings: [{ linux: '/', windows: 'E:\\' }] }).success, false);
 });

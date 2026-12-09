@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { localDaemonIdentity } from "./shared/daemon-identity.ts";
 import { resolveLocalPath } from "./shared/resolve-path.ts";
 import { openLocalPath } from "./shared/open-path.ts";
-import { inspectLocalPath } from "./server/local-path.ts";
+import { probeLocalPath } from "./server/local-path.ts";
 import { openLocalPath as openPathWithDefaultApp } from "./server/open-path.ts";
 import { pathMappingSettings, pathMappingsWatch, type PathMapping } from "./shared/path-mapping.ts";
 
@@ -24,7 +24,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(localDaemonIdentity, async () => ({
     serverId: await readLocalServerId(),
   }));
-  server.handle(resolveLocalPath, traceErrors("resolve", inspectLocalPath));
+  server.handle(resolveLocalPath, traceErrors("resolve", probeLocalPath));
   server.handle(openLocalPath, traceErrors("open", openPathWithDefaultApp));
 
   const mappingSettings = server.registerSettings(pathMappingSettings);

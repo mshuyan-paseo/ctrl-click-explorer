@@ -38,7 +38,7 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
           <SettingsRow label="暂时无法读取路径映射" hint="读取失败期间，Linux 路径链接继续由 Paseo 自己处理。" />
           <SettingsAction label="重新读取" actionLabel="重试" onPress={() => { void settings.reload(); }} />
           {settings.status === "invalid" && (
-            <SettingsAction label="恢复默认映射" hint="/e/ → E:\" actionLabel="恢复默认" onPress={() => { void settings.reset(); }} />
+            <SettingsAction label="恢复默认映射" hint="清空所有映射（默认不拦截 Linux 路径）" actionLabel="恢复默认" onPress={() => { void settings.reset(); }} />
           )}
         </SettingsCard>
       </SettingsSection>
@@ -66,7 +66,7 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
       <SettingsCard>
         <SettingsRow
           label="说明"
-          hint="在 Windows 桌面端点击 Linux 绝对路径链接（如 /e/work/a.md）时，按最长匹配的前缀换算成本机路径，再用系统默认程序打开。没有匹配的 Linux 路径保持 Paseo 原来的打开方式。"
+          hint="在 Windows 桌面端点击 Linux 绝对路径链接（如 /e/work/a.md）时，按最长匹配的前缀换算成本机路径，再用系统默认程序打开。没有匹配的 Linux 路径保持 Paseo 原来的打开方式。若映射后或带盘符的路径在本机不存在，普通点击会自动交还给 Paseo 打开或下载。"
         />
       </SettingsCard>
       {rows.map((row, index) => (
@@ -116,7 +116,7 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
         />
         <SettingsAction
           label="恢复默认映射"
-          hint="/e/ → E:\"
+          hint="清空所有映射（默认不拦截 Linux 路径）"
           actionLabel="恢复默认"
           onPress={() => { setNotice(""); void settings.reset(); }}
           disabled={settings.saving}

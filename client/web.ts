@@ -2,7 +2,9 @@
 import { parseLinkTarget } from "../shared/local-path.ts";
 import type { PathMapping } from "../shared/path-mapping.ts";
 
-type ResolvedPath = { path: string; directory: string; kind: "directory" | "file" };
+type ResolvedPath =
+  | { exists: true; path: string; directory: string; kind: "directory" | "file" }
+  | { exists: false; path: string; code: string };
 type AskOptions = { kind?: "question" | "warning" | "error"; title?: string; okLabel?: string; cancelLabel?: string };
 type DesktopBridge = {
   platform: string;
@@ -32,6 +34,7 @@ type Surface = {
   desktop: DesktopBridge | undefined;
   showError: (message: string) => void;
   confirm: (message: string) => Promise<boolean>;
+  replayClick?: (anchor: Element) => void;
 };
 
 /** Extensions that execute code when the default handler opens them. */
@@ -65,6 +68,15 @@ function defaultSurface(): Surface | undefined {
       }
       return window.confirm(message);
     },
+    replayClick: (anchor) => {
+      if (!anchor.isConnected) return;
+      anchor.dispatchEvent(new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        view: document.defaultView ?? undefined,
+      }));
+    },
   };
 }
 
@@ -74,17 +86,27 @@ export function installClickExplorer(
   surface: Surface | undefined = defaultSurface(),
 ): () => void {
   if (!surface?.desktop || surface.desktop.platform !== "win32") return () => {};
-  const { document: doc, desktop, showError, confirm } = surface;
+  const { document: doc, desktop, showError, confirm, replayClick } = surface;
+  const fallbackReplayClick = (anchor: Element) => {
+    if (!anchor.isConnected) return;
+    anchor.dispatchEvent(new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: doc.defaultView ?? undefined,
+    }));
+  };
+  const doReplayClick = replayClick ?? fallbackReplayClick;
   let active = true;
   let busy = false;
   let listening = false;
   let mappings: readonly PathMapping[] = [];
   const stops: (() => void)[] = [];
 
-  const reveal = async (path: string) => {
+  const reveal = async (resolved: ResolvedPath) => {
+    if (!resolved.exists) return;
     const editor = desktop.editor;
     if (!editor) throw new Error("当前桌面端没有可用的文件管理器。");
-    const resolved = await actions.resolvePath(path);
     const target = (await editor.listTargets()).find((item) => item.kind === "file-manager");
     if (!target) throw new Error("当前桌面端没有可用的文件管理器。");
     if (!active) return;
@@ -97,9 +119,9 @@ export function installClickExplorer(
 
   const click = (event: MouseEvent) => {
     if (!event.isTrusted || event.button !== 0 || event.altKey || event.metaKey || event.shiftKey) return;
-    const anchor = (event.target as Element | null)?.closest?.("a[href]");
-    const target = parseLinkTarget(anchor?.getAttribute("href") ?? "", mappings);
-    if (!target) return;
+    const anchor = (event.target as Element | null)?.closest?.("a[href]") ?? null;
+    const target = anchor && parseLinkTarget(anchor.getAttribute("href") ?? "", mappings);
+    if (!anchor || !target) return;
     const { path, linuxPath } = target;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -107,13 +129,23 @@ export function installClickExplorer(
     busy = true;
     void (async () => {
       try {
-        if (event.ctrlKey) {
-          await reveal(path);
+        const resolved = await actions.resolvePath(path);
+        if (!resolved.exists) {
+          if (!event.ctrlKey) {
+            doReplayClick(anchor);
+            return;
+          }
+          const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${resolved.path}；如果本机位置不同，请在设置中调整映射。` : "";
+          showError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`);
           return;
         }
-        if (isExecutablePath(path) && !(await confirm(`将用系统默认程序打开可执行文件：\n${path}`))) return;
+        if (event.ctrlKey) {
+          await reveal(resolved);
+          return;
+        }
+        if (isExecutablePath(resolved.path) && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
         if (!active) return;
-        await actions.openPath(path);
+        await actions.openPath(resolved.path);
       } catch (error) {
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);

@@ -11,6 +11,9 @@ test('handles encoded paths and removes source line references', () => {
   assert.equal(parseLocalPath('E:/%E7%A4%BA%E4%BE%8B/a%20b.ts:12:3'), 'E:\\示例\\a b.ts');
   assert.equal(parseLocalPath('C:/code/a.ts#L12-L14'), 'C:\\code\\a.ts');
   assert.equal(parseLocalPath('C:\\code\\a.ts:12'), 'C:\\code\\a.ts');
+  assert.equal(parseLocalPath('C:/code/a.ts:10-20'), 'C:\\code\\a.ts');
+  assert.equal(parseLocalPath('C:/code/a.ts:10:5-20:8'), 'C:\\code\\a.ts');
+  assert.equal(parseLocalPath('C:/code/a.ts#L10C5-L20C8'), 'C:\\code\\a.ts');
 });
 
 test('accepts the file URLs Paseo renders for workspace-relative links', () => {

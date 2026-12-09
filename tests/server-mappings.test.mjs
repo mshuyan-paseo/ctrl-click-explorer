@@ -37,10 +37,13 @@ function host(initial) {
 const ready = mappings => ({ status: 'ready', revision: String(mappings.length), values: { mappings } });
 
 test('pushes current mappings, follows changes and stops after release', async () => {
-  const h = host(ready([{ linux: '/e/', windows: 'E:\\' }]));
+  const h = host(ready([]));
   const sub = h.subscribe();
   await settled();
-  assert.deepEqual(sub.events, [{ mappings: [{ linux: '/e/', windows: 'E:\\' }] }]);
+  assert.deepEqual(sub.events, [{ mappings: [] }]);
+
+  h.change(ready([{ linux: '/e/', windows: 'E:\\' }]));
+  assert.deepEqual(sub.events.at(-1), { mappings: [{ linux: '/e/', windows: 'E:\\' }] });
 
   h.change(ready([]));
   assert.deepEqual(sub.events.at(-1), { mappings: [] });

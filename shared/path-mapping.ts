@@ -4,7 +4,7 @@ import { z } from "zod";
 /** A Linux directory prefix and the Windows directory that holds the same files. */
 export type PathMapping = { linux: string; windows: string };
 
-export const DEFAULT_PATH_MAPPINGS: readonly PathMapping[] = [{ linux: "/e/", windows: "E:\\" }];
+export const DEFAULT_PATH_MAPPINGS: readonly PathMapping[] = [];
 export const MAX_PATH_MAPPINGS = 20;
 
 const CONTROL = /[\x00-\x1f]/;

@@ -3,7 +3,7 @@ import { mapLinuxPath, type PathMapping } from "./path-mapping.ts";
 const FILE_URL_PREFIX = /^file:\/{1,3}(?=[a-z]:[\\/])/i;
 // file:///e/x and file:/e/x carry a POSIX path; file://server/x is a network share.
 const POSIX_FILE_URL_PREFIX = /^file:(?:\/\/)?(?=\/(?!\/))/i;
-const LINE_SUFFIX = /(?:#L\d+(?:-L?\d+)?|:\d+(?::\d+)?)$/i;
+const LINE_SUFFIX = /(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?::\d+)?(?:-\d+(?::\d+)?)?)$/i;
 
 export type LinkTarget = {
   /** Windows absolute path to open. */
