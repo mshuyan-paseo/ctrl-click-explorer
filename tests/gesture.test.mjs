@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { installClickExplorer, isExecutablePath } from '../client/web.ts';
+import { installClickExplorer, isExecutablePath } from '../client/gesture.ts';
 
 function harness(options = {}) {
   let handler;

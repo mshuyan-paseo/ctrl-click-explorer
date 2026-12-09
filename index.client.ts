@@ -1,5 +1,7 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
-import { installClickExplorer } from "./client/web.ts";
+import { installClickExplorer } from "./client/gesture.ts";
+import { webSurface } from "./client/web.ts";
+import { createToastBridge } from "./client/toast.tsx";
 import { localDaemonIdentity } from "./client/identity.ts";
 import { resolveLocalPath } from "./shared/resolve-path.ts";
 import { openLocalPath } from "./shared/open-path.ts";
@@ -7,6 +9,8 @@ import { pathMappingsWatch } from "./shared/path-mapping.ts";
 import { PathMappingSettings } from "./client/settings.tsx";
 
 export default function contribute(client: PluginClientContext) {
+  const web = webSurface();
+  const toast = createToastBridge();
   return installClickExplorer({
     getDaemonIdentity: () => localDaemonIdentity(client),
     openPath: (path) => client.rpc(openLocalPath, { path }),
@@ -17,7 +21,10 @@ export default function contribute(client: PluginClientContext) {
       subscription.ready.catch(() => {});
       return () => subscription();
     },
-    registerLocalUi: () =>
-      client.addSettingsScreen({ id: "path-mappings", title: "Linux 路径映射", icon: "FolderOpen", Component: PathMappingSettings }),
-  });
+    registerLocalUi: () => {
+      const stopBridge = client.addComposerPillItem({ id: "click-explorer-toast", title: "点击用默认程序打开", Component: toast.ToastBridge });
+      const stopSettings = client.addSettingsScreen({ id: "path-mappings", title: "Linux 路径映射", icon: "FolderOpen", Component: PathMappingSettings });
+      return () => { stopSettings(); stopBridge(); };
+    },
+  }, web && { ...web, showError: (message: string) => toast.show(message) });
 }

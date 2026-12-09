@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {installClickExplorer} from '../client/web.ts';
+import {installClickExplorer} from '../client/gesture.ts';
 import contribute from '../index.server.ts';
 import {localDaemonIdentity} from '../client/identity.ts';
 const settled=()=>new Promise(r=>setImmediate(r));
