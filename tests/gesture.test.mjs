@@ -28,14 +28,17 @@ function harness(options = {}) {
     showError: message => errors.push(message),
     confirm: async message => { asks.push(message); return options.confirm ? options.confirm(message) : true; },
     replayClick: anchor => { replays.push(anchor); },
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   });
-  const click = (href, overrides = {}) => {
+  const anchor = href => ({ getAttribute: () => href, isConnected: true });
+  const clickEl = (el, overrides = {}) => {
     const event = { isTrusted: true, button: 0, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
-      target: { closest: () => ({ getAttribute: () => href, isConnected: true }) }, prevented: false, stopped: false,
+      target: { closest: () => el }, prevented: false, stopped: false,
       preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...overrides };
     handler?.(event); return event;
   };
-  return { opens, requests, reveals, errors, asks, replays, click, cleanup, get mounted() { return !!handler; } };
+  const click = (href, overrides = {}) => clickEl(anchor(href), overrides);
+  return { opens, requests, reveals, errors, asks, replays, click, clickEl, anchor, cleanup, get mounted() { return !!handler; } };
 }
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
@@ -96,6 +99,81 @@ test('websites, unsupported modifiers and synthetic clicks remain untouched', as
     const event = h.click(href, mods); assert.equal(event.prevented, false);
   }
   await settled(); assert.equal(h.requests.length, 0); assert.equal(h.opens.length, 0); h.cleanup();
+});
+
+test('a right click is left for the native context menu', async () => {
+  const h = harness();
+  // button 2 is what a right click reports; the context menu itself is a separate event.
+  const event = h.click('C:/work/a.ts', { button: 2 });
+  assert.equal(event.prevented, false); assert.equal(event.stopped, false);
+  await settled(); assert.equal(h.requests.length, 0); assert.equal(h.opens.length, 0); h.cleanup();
+});
+
+function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
+
+test('a click on another link while one is in flight is handed to Paseo, not dropped', async () => {
+  const first = deferred();
+  const h = harness({ resolve: path => path === 'C:\\one' ? first.promise : { exists: true, path, directory: path, kind: 'directory' } });
+  const one = h.click('C:/one');
+  assert.equal(one.prevented, true);
+  const other = h.click('C:/two');
+  assert.equal(other.prevented, false, 'another link keeps its native click');
+  assert.equal(other.stopped, false);
+  first.resolve({ exists: true, path: 'C:\\one', directory: 'C:\\one', kind: 'directory' });
+  await settled();
+  assert.deepEqual(h.opens, ['C:\\one']);
+  // busy is released after the first click completes
+  const again = h.click('C:/two');
+  assert.equal(again.prevented, true);
+  await settled();
+  assert.deepEqual(h.opens, ['C:\\one', 'C:\\two']);
+  h.cleanup();
+});
+
+test('a repeat click on the link still opening is swallowed as a double click', async () => {
+  const first = deferred();
+  const h = harness({ resolve: () => first.promise });
+  const link = h.anchor('C:/one');
+  h.clickEl(link); h.clickEl(link);
+  assert.equal(h.requests.length, 1, 'the second click never reaches the daemon');
+  first.resolve({ exists: true, path: 'C:\\one', directory: 'C:\\one', kind: 'directory' });
+  await settled();
+  assert.deepEqual(h.opens, ['C:\\one']);
+  h.cleanup();
+});
+
+test('busy is released after a failure and a later click still opens', async () => {
+  let fail = true;
+  const h = harness({ resolve: async path => { if (fail) throw new Error('EACCES'); return { exists: true, path, directory: path, kind: 'directory' }; } });
+  h.click('C:/one'); await settled();
+  assert.equal(h.errors.length, 1); assert.deepEqual(h.opens, []);
+  fail = false;
+  const next = h.click('C:/two'); await settled();
+  assert.equal(next.prevented, true);
+  assert.deepEqual(h.opens, ['C:\\two']);
+  h.cleanup();
+});
+
+test('a stuck resolve times out, reports it and releases busy', async () => {
+  const h = harness({ resolve: path => path === 'C:\\one' ? new Promise(() => {}) : { exists: true, path, directory: path, kind: 'directory' }, timeoutMs: 20 });
+  h.click('C:/one'); await settled();
+  assert.equal(h.errors.length, 0, 'still pending');
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(h.errors.length, 1);
+  assert.match(h.errors[0], /超时/);
+  const next = h.click('C:/two'); await settled();
+  assert.equal(next.prevented, true);
+  assert.deepEqual(h.opens, ['C:\\two']);
+  h.cleanup();
+});
+
+test('a stuck open times out and releases busy without opening twice', async () => {
+  const h = harness({ open: () => new Promise(() => {}), timeoutMs: 20 });
+  h.click('C:/one'); await settled();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.match(h.errors[0], /超时/);
+  assert.deepEqual(h.opens, ['C:\\one']);
+  h.cleanup();
 });
 
 test('local failures surface as an error dialog', async () => {

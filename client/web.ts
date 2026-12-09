@@ -35,7 +35,20 @@ type Surface = {
   showError: (message: string) => void;
   confirm: (message: string) => Promise<boolean>;
   replayClick?: (anchor: Element) => void;
+  /** Gives up on a stuck RPC so later clicks are not blocked forever. */
+  timeoutMs?: number;
 };
+
+/** Upper bound for one click's resolve/open/reveal round trip. */
+export const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
+
+function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`操作超时（超过 ${Math.round(ms / 1000)} 秒未响应）`)), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
 
 /** Extensions that execute code when the default handler opens them. */
 const EXECUTABLE_EXTENSIONS = new Set([
@@ -99,9 +112,12 @@ export function installClickExplorer(
   const doReplayClick = replayClick ?? fallbackReplayClick;
   let active = true;
   let busy = false;
+  /** The link whose open is in flight; a repeat click on it is a double click. */
+  let inFlight: Element | null = null;
   let listening = false;
   let mappings: readonly PathMapping[] = [];
   const stops: (() => void)[] = [];
+  const timeoutMs = surface.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
 
   const reveal = async (resolved: ResolvedPath) => {
     if (!resolved.exists) return;
@@ -117,41 +133,51 @@ export function installClickExplorer(
     });
   };
 
+  const open = async (event: MouseEvent, anchor: Element, path: string, linuxPath: string | null) => {
+    const resolved = await actions.resolvePath(path);
+    if (!resolved.exists) {
+      if (!event.ctrlKey) {
+        // currentTarget is null once dispatch ends, so replay the captured anchor.
+        doReplayClick(anchor);
+        return;
+      }
+      const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${resolved.path}；如果本机位置不同，请在设置中调整映射。` : "";
+      showError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`);
+      return;
+    }
+    if (event.ctrlKey) {
+      await reveal(resolved);
+      return;
+    }
+    if (isExecutablePath(resolved.path) && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
+    if (!active) return;
+    await actions.openPath(resolved.path);
+  };
+
   const click = (event: MouseEvent) => {
     if (!event.isTrusted || event.button !== 0 || event.altKey || event.metaKey || event.shiftKey) return;
     const anchor = (event.target as Element | null)?.closest?.("a[href]") ?? null;
     const target = anchor && parseLinkTarget(anchor.getAttribute("href") ?? "", mappings);
     if (!anchor || !target) return;
-    const { path, linuxPath } = target;
+    if (busy) {
+      // Swallow only a repeat click on the link still opening (a double click).
+      // A different link is left to Paseo instead of being dropped silently.
+      if (anchor === inFlight) { event.preventDefault(); event.stopImmediatePropagation(); }
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (busy) return;
     busy = true;
+    inFlight = anchor;
     void (async () => {
       try {
-        const resolved = await actions.resolvePath(path);
-        if (!resolved.exists) {
-          if (!event.ctrlKey) {
-            doReplayClick(anchor);
-            return;
-          }
-          const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${resolved.path}；如果本机位置不同，请在设置中调整映射。` : "";
-          showError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`);
-          return;
-        }
-        if (event.ctrlKey) {
-          await reveal(resolved);
-          return;
-        }
-        if (isExecutablePath(resolved.path) && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
-        if (!active) return;
-        await actions.openPath(resolved.path);
+        await withTimeout(open(event, anchor, target.path, target.linuxPath), timeoutMs);
       } catch (error) {
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);
-        const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${path}；如果本机位置不同，请在设置中调整映射。` : "";
+        const origin = target.linuxPath ? `\n\n链接中的 Linux 路径 ${target.linuxPath} 按“Linux 路径映射”设置换算为 ${target.path}；如果本机位置不同，请在设置中调整映射。` : "";
         showError(`无法用系统默认程序打开\n${reason}${origin}`);
-      } finally { busy = false; }
+      } finally { busy = false; inFlight = null; }
     })();
   };
   const mount = () => {
