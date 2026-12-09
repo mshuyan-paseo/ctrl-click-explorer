@@ -1,10 +1,5 @@
 import { mapLinuxPath, type PathMapping } from "./path-mapping.ts";
 
-const FILE_URL_PREFIX = /^file:\/{1,3}(?=[a-z]:[\\/])/i;
-// file:///e/x and file:/e/x carry a POSIX path; file://server/x is a network share.
-const POSIX_FILE_URL_PREFIX = /^file:(?:\/\/)?(?=\/(?!\/))/i;
-const LINE_SUFFIX = /(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?::\d+)?(?:-\d+(?::\d+)?)?)$/i;
-
 export type LinkTarget = {
   /** Windows absolute path to open. */
   path: string;
@@ -12,30 +7,86 @@ export type LinkTarget = {
   linuxPath: string | null;
 };
 
+const CONTROL = /[\x00-\x1f]/;
+const WINDOWS_DRIVE = /^[a-z]:[\\/]/i;
+// file:///E:/x, file:/E:/x and file://E:/x carry a drive path.
+const FILE_URL_PREFIX = /^file:\/{1,3}(?=[a-z]:[\\/])/i;
+// file:///e/x and file:/e/x carry a POSIX path; file://server/x is a network share.
+const POSIX_FILE_URL_PREFIX = /^file:\/{0,2}(?=\/(?!\/))/i;
+
+// Line reference syntax Paseo 0.20.3 accepts when it classifies a token as a file
+// link (classifyAssistantFileLink in the app bundle). A suffix only counts when
+// its numbers are valid; otherwise the text is part of the file name.
+const HASH_LINES = /^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/i;
+const COLON_LINES = /^(.+?):(\d+)(?::\d+)?(?:-(\d+)(?::\d+)?)?$/;
+const PAREN_LINES = /^(.+?)\((\d+)(?:,\d+)?(?:-(\d+)(?:,\d+)?)?\)$/;
+const WORDS_LINES = /^(.+?)\s+lines?\s+(\d+)(?:-(\d+))?$/i;
+
+function validLines(start: string | undefined, end: string | undefined): boolean {
+  if (start === undefined) return false;
+  const first = Number(start);
+  const last = end === undefined ? first : Number(end);
+  return Number.isInteger(first) && first > 0 && Number.isInteger(last) && last >= first;
+}
+
+/** `path:12`, `path:12:3`, `path:12-20`, `path:12:3-20:5`, `path(12)`, `path line 12` ... */
+function stripInlineLines(path: string): string {
+  const match = COLON_LINES.exec(path) ?? PAREN_LINES.exec(path) ?? WORDS_LINES.exec(path);
+  if (!match || match[1] === undefined || !validLines(match[2], match[3])) return path;
+  return match[1];
+}
+
+/**
+ * Paseo treats `#L12`, `#L12C3-L20C5` and `#L12-20` as line references and an empty
+ * fragment as none; any other `#fragment` means the token is not a file link.
+ */
+function stripHashLines(path: string): string | null {
+  const index = path.indexOf("#");
+  if (index < 0) return path;
+  const hash = path.slice(index + 1);
+  const match = HASH_LINES.exec(hash);
+  if (hash !== "" && !(match && validLines(match[1], match[2]))) return null;
+  return path.slice(0, index);
+}
+
+function decodePath(path: string): string {
+  // Decode Markdown URL escaping once; a literal path such as 100% stays as is.
+  try { return decodeURIComponent(path); } catch { return path; }
+}
+
+/** Paseo trims a path and drops matching quotes around it before resolving. */
+function normalize(path: string): string | null {
+  let text = path.trim();
+  if (/^['"`]/.test(text)) text = text.slice(1);
+  if (/['"`]$/.test(text)) text = text.slice(0, -1);
+  text = text.trim();
+  return text ? text.replace(/\\/g, "/") : null;
+}
+
 /**
  * Turn a clickable href into a Windows absolute path.
  *
- * Accepts bare drive paths (E:\dir\file.ts) and file URLs (file:///E:/dir/file.ts),
- * because Chromium reports the latter once Paseo resolves a workspace-relative
- * link. Absolute Linux paths (/e/dir/file.ts, file:///e/dir/file.ts) are
- * translated through the configured mappings. Anything else returns null so
- * that Paseo's own link handling continues untouched.
+ * Accepts bare drive paths (E:\dir\file.ts), file URLs (file:///E:/dir/file.ts)
+ * and the line references Paseo recognises on both, because that is what the
+ * app renders once it resolves a workspace-relative or inline-code file link.
+ * Absolute Linux paths (/e/dir/file.ts, file:///e/dir/file.ts) are translated
+ * through the configured mappings. Anything else returns null so that Paseo's
+ * own link handling, including its context menu, continues untouched.
  */
 export function parseLinkTarget(href: string, mappings: readonly PathMapping[] = []): LinkTarget | null {
   if (typeof href !== "string") return null;
   // Trim first: a link carrying trailing whitespace looks identical but never stats.
   let path = href.trim();
-  if (!path) return null;
-  // Decode Markdown URL escaping once, retaining literal percent characters.
-  try { path = decodeURIComponent(path); } catch { /* already a literal path */ }
-  if (/[\x00-\x1f]/.test(path)) return null;
-  path = path.replace(FILE_URL_PREFIX, "");
-  if (/^[a-z]:[\\/]/i.test(path)) {
-    return { path: path.replace(LINE_SUFFIX, "").replace(/\//g, "\\"), linuxPath: null };
-  }
-  path = path.replace(POSIX_FILE_URL_PREFIX, "").replace(LINE_SUFFIX, "");
-  const mapped = mapLinuxPath(path, mappings);
-  return mapped ? { path: mapped, linuxPath: path } : null;
+  if (!path || CONTROL.test(path)) return null;
+  path = path.replace(FILE_URL_PREFIX, "").replace(POSIX_FILE_URL_PREFIX, "");
+  path = stripInlineLines(path);
+  const withoutHash = stripHashLines(path);
+  if (withoutHash === null) return null;
+  const normalized = normalize(decodePath(withoutHash));
+  if (!normalized || CONTROL.test(normalized)) return null;
+  if (WINDOWS_DRIVE.test(normalized)) return { path: normalized.replace(/\//g, "\\"), linuxPath: null };
+  const mapped = mapLinuxPath(normalized, mappings);
+  return mapped ? { path: mapped, linuxPath: normalized } : null;
 }
 
 export function parseLocalPath(href: string, mappings: readonly PathMapping[] = []): string | null {

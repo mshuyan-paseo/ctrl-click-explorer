@@ -16,6 +16,39 @@ test('handles encoded paths and removes source line references', () => {
   assert.equal(parseLocalPath('C:/code/a.ts#L10C5-L20C8'), 'C:\\code\\a.ts');
 });
 
+test('accepts every line reference Paseo 0.20.3 recognises on inline-code paths', () => {
+  for (const href of [
+    'C:/code/a.ts(12)', 'C:/code/a.ts(12,3)', 'C:/code/a.ts(12-20)', 'C:/code/a.ts(12,3-20,5)',
+    'C:/code/a.ts line 12', 'C:/code/a.ts lines 12-20', 'C:/code/a.ts#L12-20',
+  ]) {
+    assert.equal(parseLocalPath(href), 'C:\\code\\a.ts', href);
+  }
+});
+
+test('keeps an invalid line reference as part of the file name, as Paseo does', () => {
+  for (const href of ['C:/code/a.ts:0', 'C:/code/a.ts:20-10', 'C:/code/a.ts(0)', 'C:/code/a.ts#L0', 'C:/code/a.ts#L20-L10']) {
+    assert.notEqual(parseLocalPath(href), 'C:\\code\\a.ts', href);
+  }
+});
+
+test('drops quotes around a path the way Paseo resolves inline-code links', () => {
+  assert.equal(parseLocalPath('"C:/code/a.ts"'), 'C:\\code\\a.ts');
+  assert.equal(parseLocalPath('`C:/code/a.ts`'), 'C:\\code\\a.ts');
+  assert.equal(parseLocalPath("'C:/code/a.ts'"), 'C:\\code\\a.ts');
+  // A line reference outside the quotes is stripped; inside them it is part of the name.
+  assert.equal(parseLocalPath('"C:/code/a.ts":12'), 'C:\\code\\a.ts');
+  assert.notEqual(parseLocalPath('"C:/code/a.ts:12"'), 'C:\\code\\a.ts');
+});
+
+test('leaves links with a non-line fragment alone, as Paseo does not treat them as file links', () => {
+  for (const href of ['C:/work/a.md#section', '/e/work/a.md#section']) {
+    assert.equal(parseLocalPath(href), null, href);
+  }
+  // An empty fragment is not a line reference, so the path itself is the file.
+  assert.equal(parseLocalPath('C:/work/a.md#'), 'C:\\work\\a.md');
+  assert.equal(parseLocalPath('C:/work/a.md#L3'), 'C:\\work\\a.md');
+});
+
 test('accepts the file URLs Paseo renders for workspace-relative links', () => {
   assert.equal(
     parseLocalPath('file:///E:/projects/sample-app/agents/sample-runner/docs/frontend-integration-api.md:1'),
@@ -29,8 +62,8 @@ test('trims surrounding whitespace that would otherwise break the path', () => {
   assert.equal(parseLocalPath('  E:/work/a b.ts:3  '), 'E:\\work\\a b.ts');
 });
 
-test('preserves literal percent and hash characters unless they are line references', () => {
-  assert.equal(parseLocalPath('C:/work/100%/a#b'), 'C:\\work\\100%\\a#b');
+test('preserves literal percent characters that are not URL escapes', () => {
+  assert.equal(parseLocalPath('C:/work/100%/a.md'), 'C:\\work\\100%\\a.md');
 });
 
 test('ignores websites, relative paths, network shares and executable URL schemes', () => {
