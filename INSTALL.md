@@ -24,7 +24,7 @@
 
 ## 前提与限制
 
-- 仅 Windows，Paseo `>=0.12.0 <0.13.0`（见 `paseo-plugin.json`）。
+- 仅 Windows，Paseo `>=0.20.3`（见 `paseo-plugin.json`）。
 - 打开动作在 daemon 所在机器执行，适用于"桌面客户端与 daemon 同机"的用法。
 - 浏览器端和手机端不生效（没有 desktop bridge）。
 - 依赖已随包携带，目标主机无需联网，也无需 `npm install`。
