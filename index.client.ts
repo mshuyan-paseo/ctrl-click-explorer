@@ -1,14 +1,14 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { installClickExplorer } from "./client/web.ts";
+import { localDaemonIdentity } from "./client/identity.ts";
 import { resolveLocalPath } from "./shared/resolve-path.ts";
 import { openLocalPath } from "./shared/open-path.ts";
-import { localDaemonIdentity } from "./shared/daemon-identity.ts";
 import { pathMappingsWatch } from "./shared/path-mapping.ts";
 import { PathMappingSettings } from "./client/settings.tsx";
 
 export default function contribute(client: PluginClientContext) {
   return installClickExplorer({
-    getDaemonIdentity: () => client.rpc(localDaemonIdentity, {}),
+    getDaemonIdentity: () => localDaemonIdentity(client),
     openPath: (path) => client.rpc(openLocalPath, { path }),
     resolvePath: (path) => client.rpc(resolveLocalPath, { path }),
     watchMappings: (onChange) => {

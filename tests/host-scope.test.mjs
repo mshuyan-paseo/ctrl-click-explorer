@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {installClickExplorer} from '../client/web.ts';
+import contribute from '../index.server.ts';
+import {localDaemonIdentity} from '../client/identity.ts';
 const settled=()=>new Promise(r=>setImmediate(r));
 function fixture(desktopId='desktop-local'){
  const listeners=[];const opens=[];const errors=[];
@@ -23,4 +25,24 @@ test('only the desktop-local installation follows mappings and shows the setting
  assert.deepEqual(calls,['watch:desktop-local','ui:desktop-local']);
  remote();local();
  assert.deepEqual(calls.slice(2),['unwatch:desktop-local','unui:desktop-local']);
+});
+
+test('an identity lookup that fails never installs a handler and never throws',async()=>{
+ const f=fixture();const unhandled=[];const onUnhandled=e=>unhandled.push(e);process.on('unhandledRejection',onUnhandled);
+ const dispose=f.install('desktop-local',async()=>{throw new Error('host_offline');});
+ await settled();await settled();
+ try{f.click();await settled();assert.equal(f.listeners.length,0);assert.equal(f.opens.length,0);assert.deepEqual(unhandled,[]);}
+ finally{process.off('unhandledRejection',onUnhandled);dispose();}
+});
+
+test('the daemon identity comes from client.paseo.hosts.list().self and no server RPC',async()=>{
+ const calls=[];
+ const identity=await localDaemonIdentity({paseo:{hosts:{async list(){calls.push('list');return {self:{serverId:'desktop-local',label:'Local'},hosts:[]};}}}});
+ assert.deepEqual(calls,['list']);assert.deepEqual(identity,{serverId:'desktop-local'});
+ await assert.rejects(localDaemonIdentity({paseo:{hosts:{async list(){throw new Error('unsupported_capability');}}}}),/unsupported_capability/);
+ // The plugin no longer reads the server-id file through an RPC of its own.
+ const handlers=[];
+ const server=contribute({handle(contract){handlers.push(contract.name);},registerSettings(){return {read:async()=>({status:'ready',values:{mappings:[]}}),subscribe(){return ()=>{};}};}});
+ server();
+ assert.deepEqual(handlers.sort(),['local-path.open','local-path.resolve','path-mappings.watch']);
 });
