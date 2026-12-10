@@ -14,6 +14,16 @@ function harness(options = {}) {
     listTargets: async () => [{ id: 'explorer', kind: 'file-manager' }],
     openTarget: async input => { reveals.push(input); },
   } };
+  const surface = { document: doc, desktop, showError: message => errors.push(message),
+    confirm: async message => { asks.push(message); return options.confirm ? options.confirm(message) : true; },
+    replayClick: anchor => { replays.push(anchor); },
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    ...(options.sleep ? { sleep: options.sleep } : {}),
+    ...(options.identityTimeoutMs === undefined ? {} : { identityTimeoutMs: options.identityTimeoutMs }),
+    ...(options.identityRetryDelaysMs === undefined ? {} : { identityRetryDelaysMs: options.identityRetryDelaysMs }),
+    ...(options.warn ? { warn: options.warn } : {}),
+    ...(options.messageLinkSelector ? { messageLinkSelector: options.messageLinkSelector } : {}),
+  };
   const cleanup = installClickExplorer({
     openPath: async path => { opens.push(path); return options.open?.(path); },
     resolvePath: async path => {
@@ -22,18 +32,13 @@ function harness(options = {}) {
       return { exists: true, path, directory: path, kind: 'directory' };
     },
     ...(options.actions ?? {}),
-  }, {
-    document: doc,
-    desktop,
-    showError: message => errors.push(message),
-    confirm: async message => { asks.push(message); return options.confirm ? options.confirm(message) : true; },
-    replayClick: anchor => { replays.push(anchor); },
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-  });
-  const anchor = href => ({ getAttribute: () => href, isConnected: true });
+  }, surface);
+  // Anchors sit inside a message row unless a test opts out, as app navigation does.
+  const anchor = href => ({ getAttribute: () => href, isConnected: true,
+    closest: selector => selector === 'a[href]' ? anchor(href) : (options.inMessage === false || !selector.includes('data-message-id') ? null : { 'data-message-id': 'm1' }) });
   const clickEl = (el, overrides = {}) => {
     const event = { isTrusted: true, button: 0, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
-      target: { closest: () => el }, prevented: false, stopped: false,
+      target: { closest: selector => selector === 'a[href]' ? el : (options.inMessage === false || !selector.includes('data-message-id') ? null : { 'data-message-id': 'm1' }) }, prevented: false, stopped: false,
       preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; }, ...overrides };
     handler?.(event); return event;
   };
@@ -288,6 +293,78 @@ test('Ctrl+click on a missing local file shows error and does not replay', async
   assert.equal(h.errors.length, 1);
   assert.match(h.errors[0], /无法在文件管理器中定位/);
   assert.match(h.errors[0], /ENOENT/);
+  h.cleanup();
+});
+
+// ---------------------------------------------------------------------------
+// Linux mappings are confined to the message area
+// ---------------------------------------------------------------------------
+
+test('a site-relative link outside the message area is never treated as a mapped Linux path', async () => {
+  const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
+  // `/e/settings` is the app's own route; only its prefix matches the mapping.
+  const outside = harness({ actions: m.actions, inMessage: false,
+    resolve: path => ({ exists: true, path, directory: 'E:\\settings', kind: 'directory' }) });
+  for (const mods of [{}, { ctrlKey: true }]) {
+    const event = outside.click('/e/settings', mods);
+    assert.equal(event.prevented, false, 'the app keeps its own navigation');
+    assert.equal(event.stopped, false);
+  }
+  await settled();
+  assert.deepEqual(outside.requests, []);
+  assert.deepEqual(outside.opens, []);
+  assert.deepEqual(outside.replays, []);
+  assert.deepEqual(outside.errors, []);
+  outside.cleanup();
+
+  // The same href inside a message is conversation content and is translated.
+  const inside = harness({ actions: m.actions, resolve: path => ({ exists: true, path, directory: 'E:\\work', kind: 'file' }) });
+  inside.click('/e/work/a.md', { ctrlKey: true }); await settled();
+  assert.deepEqual(inside.requests, ['E:\\work\\a.md']);
+  inside.cleanup();
+});
+
+test('drive and file:/// links keep working outside the message area', async () => {
+  const outside = harness({ inMessage: false });
+  outside.click('C:/work/a.md'); await settled();
+  outside.click('file:///E:/work/b.md'); await settled();
+  assert.deepEqual(outside.opens, ['C:\\work\\a.md', 'E:\\work\\b.md']);
+  outside.cleanup();
+});
+
+test('the message area selector is injectable', async () => {
+  const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
+  // A custom marker: the anchor only matches when the selector names it.
+  const h = harness({ actions: m.actions, messageLinkSelector: '[data-conversation]',
+    resolve: path => ({ exists: true, path, directory: 'E:\\work', kind: 'file' }) });
+  h.click('/e/work/a.md', { ctrlKey: true }); await settled();
+  assert.deepEqual(h.requests, [], 'the default marker does not satisfy the custom selector');
+  h.cleanup();
+});
+
+// ---------------------------------------------------------------------------
+// Executable file types
+// ---------------------------------------------------------------------------
+
+test('interpreter scripts and installers ask for confirmation like Windows scripts', () => {
+  const added = ['py', 'pyw', 'pyz', 'wsb', 'scf', 'appref-ms', 'application', 'appx', 'appxbundle', 'msix', 'msixbundle', 'appinstaller'];
+  for (const ext of added) {
+    assert.equal(isExecutablePath(`C:\\tools\\setup.${ext}`), true, ext);
+    assert.equal(isExecutablePath(`C:\\tools/SETUP.${ext.toUpperCase()}`), true, `${ext} (case)`);
+  }
+  for (const path of ['C:\\a\\report.md', 'C:\\a\\notes.txt', 'C:\\a\\image.png', 'C:\\a\\archive.zip', 'C:\\a\\data.json', 'C:\\a\\no-extension', 'C:\\a\\.env']) {
+    assert.equal(isExecutablePath(path), false, path);
+  }
+  assert.equal(isExecutablePath('C:\\a\\app.exe.txt'), false, 'the last extension decides');
+});
+
+test('a mapped Python script asks before it is handed to the default program', async () => {
+  const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
+  const h = harness({ actions: m.actions, resolve: path => ({ exists: true, path, directory: 'E:\\work', kind: 'file' }) });
+  h.click('/e/work/deploy.py'); await settled();
+  assert.equal(h.asks.length, 1);
+  assert.match(h.asks[0], /E:\\work\\deploy\.py/);
+  assert.deepEqual(h.opens, ['E:\\work\\deploy.py']);
   h.cleanup();
 });
 

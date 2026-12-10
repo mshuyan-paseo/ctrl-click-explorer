@@ -39,30 +39,123 @@ export type Surface = {
   replayClick: (anchor: DomElement) => void;
   /** Gives up on a stuck RPC so later clicks are not blocked forever. */
   timeoutMs?: number;
+  /** Gives up on a stuck identity lookup; see `DEFAULT_IDENTITY_TIMEOUT_MS`. */
+  identityTimeoutMs?: number;
+  /** Delay before each retry of the identity lookup; see `DEFAULT_IDENTITY_RETRY_DELAYS_MS`. */
+  identityRetryDelaysMs?: readonly number[];
+  /** Waits between identity retries; injectable so tests never really sleep. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Reports that the identity lookup was given up; defaults to `console.warn`. */
+  warn?: (message: string) => void;
+  /**
+   * Selector for the rendered message area. Linux path mappings are only
+   * applied to links inside it, so the app's own site-relative routes that
+   * happen to start with a mapped prefix are never mistaken for local files.
+   */
+  messageLinkSelector?: string;
 };
 
 /** Upper bound for one click's resolve/open/reveal round trip. */
 export const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+/** Upper bound for one attempt to confirm the local daemon's identity. */
+export const DEFAULT_IDENTITY_TIMEOUT_MS = 10_000;
+/** Increasing delays before the identity retries; one first attempt plus one per entry. */
+export const DEFAULT_IDENTITY_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 5000];
+
+/**
+ * Paseo marks every rendered chat row with `data-message-id` and message
+ * text with `data-message-text`; its own jump and copy features rely on them.
+ */
+export const DEFAULT_MESSAGE_LINK_SELECTOR = '[data-message-id], [data-message-text]';
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(`操作超时（超过 ${Math.round(ms / 1000)} 秒未响应）`)), ms);
+    timer = setTimeout(() => reject(new Error(message)), ms);
   });
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Extensions that execute code when the default handler opens them. */
+/**
+ * Extensions that execute code when the default handler opens them. Kept as a
+ * conservative list in three groups so it stays easy to audit:
+ * - Windows programs, scripts and shell commands: exe, bat, cmd, com, cpl,
+ *   hta, js, jse, lnk, msc, msi, msp, pif, ps1, psm1, reg, scr, scf, url,
+ *   vbe, vbs, wsb, wsf, wsh.
+ * - Interpreter scripts that an installed runtime registers to run on a
+ *   double-click: jar, py, pyw, pyz.
+ * - Installers and packages that run when opened: appinstaller, appref-ms,
+ *   application (ClickOnce), appx, appxbundle, msix, msixbundle.
+ */
 const EXECUTABLE_EXTENSIONS = new Set([
-  ".bat", ".cmd", ".com", ".cpl", ".exe", ".hta", ".jar", ".js", ".jse", ".lnk",
-  ".msc", ".msi", ".msp", ".pif", ".ps1", ".psm1", ".reg", ".scr", ".url", ".vbe",
-  ".vbs", ".wsf", ".wsh",
+  ".exe", ".bat", ".cmd", ".com", ".cpl", ".hta", ".js", ".jse", ".lnk", ".msc", ".msi", ".msp",
+  ".pif", ".ps1", ".psm1", ".reg", ".scr", ".scf", ".url", ".vbe", ".vbs", ".wsb", ".wsf", ".wsh",
+  ".jar", ".py", ".pyw", ".pyz",
+  ".appinstaller", ".appref-ms", ".application", ".appx", ".appxbundle", ".msix", ".msixbundle",
 ]);
 
 export function isExecutablePath(path: string): boolean {
   const name = path.slice(path.lastIndexOf("\\") + 1);
   const dot = name.lastIndexOf(".");
   return dot > 0 && EXECUTABLE_EXTENSIONS.has(name.slice(dot).toLowerCase());
+}
+
+/** A link inside the rendered message area is content from a conversation, not app navigation. */
+export function isMessageLink(anchor: DomElement, selector: string = DEFAULT_MESSAGE_LINK_SELECTOR): boolean {
+  return Boolean(anchor.closest?.(selector));
+}
+
+export type IdentityOptions = {
+  invoke: (command: string) => Promise<unknown>;
+  getDaemonIdentity: () => Promise<{ serverId: string }>;
+  timeoutMs: number;
+  retryDelaysMs: readonly number[];
+  sleep: (ms: number) => Promise<void>;
+  /** Stops retrying; a lookup that settles afterwards is ignored. */
+  isCancelled: () => boolean;
+};
+
+function serverIdOf(value: unknown): string | null {
+  const id = value && typeof value === "object" && "serverId" in value ? value.serverId : null;
+  return typeof id === "string" && id.trim() ? id.trim() : null;
+}
+
+/**
+ * Confirms that this installation's daemon is the desktop's own daemon.
+ *
+ * Both ids can be missing while the daemon is still starting, and either
+ * lookup can hang. Every attempt is bounded by `timeoutMs` and repeated after
+ * each delay in `retryDelaysMs`. Once both ids are known the answer is
+ * final: equal ids match, different ids mean this installation belongs to a
+ * remote host and must never mount. Returns false when the lookups never
+ * yielded a match.
+ */
+export async function confirmLocalIdentity(options: IdentityOptions): Promise<boolean> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const [native, installation] = await withTimeout(
+        Promise.all([options.invoke("desktop_daemon_status"), options.getDaemonIdentity()]),
+        options.timeoutMs,
+        "identity lookup timed out",
+      );
+      if (options.isCancelled()) return false;
+      const localId = serverIdOf(native);
+      const installationId = serverIdOf(installation);
+      if (localId && installationId) return localId === installationId;
+    } catch {
+      // A hanging or failing lookup is indistinguishable from "not ready yet".
+    }
+    if (options.isCancelled()) return false;
+    if (attempt >= options.retryDelaysMs.length) {
+      return false;
+    }
+    await options.sleep(options.retryDelaysMs[attempt]!);
+  }
 }
 
 /**
@@ -80,6 +173,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   let mappings: readonly PathMapping[] = [];
   const stops: (() => void)[] = [];
   const timeoutMs = surface.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
+  const messageLinkSelector = surface.messageLinkSelector ?? DEFAULT_MESSAGE_LINK_SELECTOR;
 
   const reveal = async (resolved: ResolvedPath) => {
     if (!resolved.exists) return;
@@ -119,7 +213,13 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const click = (event: DomClickEvent) => {
     if (!event.isTrusted || event.button !== 0 || event.altKey || event.metaKey || event.shiftKey) return;
     const anchor = (event.target as DomElement | null | undefined)?.closest?.("a[href]") ?? null;
-    const target = anchor && parseLinkTarget(anchor.getAttribute("href") ?? "", mappings);
+    // Linux mappings only translate conversation content. A site-relative
+    // link elsewhere in the app may start with the same prefix and must stay
+    // with the app's own routing; drive and file:/// links work everywhere.
+    const target = anchor && parseLinkTarget(
+      anchor.getAttribute("href") ?? "",
+      isMessageLink(anchor, messageLinkSelector) ? mappings : [],
+    );
     if (!anchor || !target) return;
     if (busy) {
       // Swallow only a repeat click on the link still opening (a double click).
@@ -133,7 +233,8 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     inFlight = anchor;
     void (async () => {
       try {
-        await withTimeout(open(event, anchor, target.path, target.linuxPath), timeoutMs);
+        await withTimeout(open(event, anchor, target.path, target.linuxPath), timeoutMs,
+          `操作超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`);
       } catch (error) {
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);
@@ -153,15 +254,22 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     // Every connected daemon can contribute this plugin. A renderer-global click
     // listener must belong to the desktop's daemon, never whichever host loads first.
     if (desktop.invoke) {
-      void Promise.all([
-        desktop.invoke("desktop_daemon_status"), actions.getDaemonIdentity(),
-      ]).then(([native, installation]) => {
-        const localId = native && typeof native === "object" && "serverId" in native
-          ? native.serverId : null;
-        if (typeof localId === "string" && localId.trim() && localId === installation.serverId)
-          mount();
-      }).catch(() => {
-        // Keep native link handling when identity is unavailable; do not launch remotely.
+      const warn = surface.warn ?? ((message: string) => console.warn(message));
+      void confirmLocalIdentity({
+        invoke: desktop.invoke,
+        getDaemonIdentity: actions.getDaemonIdentity,
+        timeoutMs: surface.identityTimeoutMs ?? DEFAULT_IDENTITY_TIMEOUT_MS,
+        retryDelaysMs: surface.identityRetryDelaysMs ?? DEFAULT_IDENTITY_RETRY_DELAYS_MS,
+        sleep: surface.sleep ?? defaultSleep,
+        isCancelled: () => !active,
+      }).then((confirmed) => {
+        if (!confirmed) {
+          // Keep native link handling; do not launch remotely. Say why, so a
+          // silent plugin can be told apart from a missing one.
+          if (active) warn("[ctrl-click-explorer] 未能确认本机宿主身份，已放弃接管本地文件链接；重新加载插件可重试。");
+          return;
+        }
+        mount();
       });
     }
   } else {

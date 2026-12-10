@@ -40,6 +40,18 @@ test('drops quotes around a path the way Paseo resolves inline-code links', () =
   assert.notEqual(parseLocalPath('"C:/code/a.ts:12"'), 'C:\\code\\a.ts');
 });
 
+test('strips quotes only as a matching pair, keeping a lone quote that belongs to the name', () => {
+  // The apostrophe is part of the file name, exactly as Paseo's paired-quote rule keeps it.
+  assert.equal(parseLocalPath("E:/dir/O'Brien"), "E:\\dir\\O'Brien");
+  assert.equal(parseLocalPath("E:/dir/O'Brien:12"), "E:\\dir\\O'Brien");
+  assert.equal(parseLocalPath(`E:/dir/"quoted`), 'E:\\dir\\"quoted');
+  // Mismatched quotes are not a pair: the path still starts with a quote, so it is no file link.
+  assert.equal(parseLocalPath(`"E:/dir/a'`), null);
+  assert.equal(parseLocalPath('"E:/dir/a b.ts"'), 'E:\\dir\\a b.ts');
+  assert.equal(parseLocalPath("'E:/dir/a b.ts'"), 'E:\\dir\\a b.ts');
+  assert.equal(parseLocalPath('"'), null);
+});
+
 test('leaves links with a non-line fragment alone, as Paseo does not treat them as file links', () => {
   for (const href of ['C:/work/a.md#section', '/e/work/a.md#section']) {
     assert.equal(parseLocalPath(href), null, href);

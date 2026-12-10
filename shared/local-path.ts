@@ -54,11 +54,16 @@ function decodePath(path: string): string {
   try { return decodeURIComponent(path); } catch { return path; }
 }
 
-/** Paseo trims a path and drops matching quotes around it before resolving. */
+/**
+ * Paseo trims a path and drops a matching pair of quotes around it before
+ * resolving. The opening and closing quote must be the same character: a
+ * lone quote is part of the name, as in `E:/dir/O'Brien`.
+ */
 function normalize(path: string): string | null {
   let text = path.trim();
-  if (/^['"`]/.test(text)) text = text.slice(1);
-  if (/['"`]$/.test(text)) text = text.slice(0, -1);
+  if (text.length >= 2 && /^['"`]$/.test(text[0]!) && text.at(-1) === text[0]) {
+    text = text.slice(1, -1);
+  }
   text = text.trim();
   return text ? text.replace(/\\/g, "/") : null;
 }
