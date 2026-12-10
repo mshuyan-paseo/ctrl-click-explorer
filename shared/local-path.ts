@@ -55,9 +55,12 @@ function decodePath(path: string): string {
 }
 
 /**
- * Paseo trims a path and drops a matching pair of quotes around it before
- * resolving. The opening and closing quote must be the same character: a
- * lone quote is part of the name, as in `E:/dir/O'Brien`.
+ * Deliberately more conservative than Paseo. The host strips one leading and
+ * one trailing quote independently (any of ' " `, not necessarily the same
+ * character); this plugin only strips a matching pair of the same quote
+ * character. A lone quote is part of the name, as in `E:/dir/O'Brien`, and
+ * text with unpaired quotes is not recognised as a local path here — it is
+ * handed back to Paseo, which applies its own rule.
  */
 function normalize(path: string): string | null {
   let text = path.trim();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {DEFAULT_IDENTITY_RETRY_DELAYS_MS,DEFAULT_IDENTITY_TIMEOUT_MS,installClickExplorer} from '../client/gesture.ts';
+import {DEFAULT_IDENTITY_RETRY_DELAYS_MS,DEFAULT_IDENTITY_TIMEOUT_MS,confirmLocalIdentity,installClickExplorer} from '../client/gesture.ts';
 import contribute from '../index.server.ts';
 import {localDaemonIdentity} from '../client/identity.ts';
 const settled=()=>new Promise(r=>setImmediate(r));
@@ -97,14 +97,29 @@ test('a blank identity is retried and finally gives up instead of staying pendin
   dispose();
 });
 
-test('a confirmed mismatch is final and never retried',async()=>{
+test('a confirmed mismatch is final, never retried and never warned',async()=>{
   const f=fixture('desktop-local');
   f.surface.identityRetryDelaysMs=[0,0];
   const dispose=f.install('remote-host');await settled();await settled();
   assert.equal(f.listeners.length,0);
   assert.equal(f.statusCalls,1,'a remote installation is known not to match; no retry');
   assert.deepEqual(f.sleeps,[]);
+  assert.deepEqual(f.warns,[],'a remote host is the normal multi-host case, not a failure');
   dispose();
+});
+
+test('confirmLocalIdentity reports match, mismatch and query failure as distinct outcomes',async()=>{
+  const base={timeoutMs:50,retryDelaysMs:[],sleep:async()=>{},isCancelled:()=>false};
+  const match=await confirmLocalIdentity({...base,invoke:async()=>({serverId:'desktop-local'}),getDaemonIdentity:async()=>({serverId:'desktop-local'})});
+  assert.equal(match,'match');
+  const mismatch=await confirmLocalIdentity({...base,invoke:async()=>({serverId:'desktop-local'}),getDaemonIdentity:async()=>({serverId:'remote-host'})});
+  assert.equal(mismatch,'mismatch');
+  const failed=await confirmLocalIdentity({...base,invoke:async()=>{throw new Error('host_offline');},getDaemonIdentity:async()=>({serverId:'desktop-local'})});
+  assert.equal(failed,'query-failed');
+  // A blank id is "not ready yet", not a mismatch: bounded retries then failure.
+  let calls=0;
+  const blank=await confirmLocalIdentity({...base,retryDelaysMs:[0],invoke:async()=>({serverId:++calls<2?'':'desktop-local'}),getDaemonIdentity:async()=>({serverId:'desktop-local'})});
+  assert.equal(blank,'match','the retry eventually sees both ids');
 });
 
 test('cleanup during the retries stops the loop and nothing is mounted or warned later',async()=>{

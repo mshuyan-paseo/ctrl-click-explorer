@@ -64,10 +64,13 @@ export const DEFAULT_IDENTITY_TIMEOUT_MS = 10_000;
 export const DEFAULT_IDENTITY_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 5000];
 
 /**
- * Paseo marks every rendered chat row with `data-message-id` and message
- * text with `data-message-text`; its own jump and copy features rely on them.
+ * Paseo marks every rendered chat row container with `data-message-id` (all
+ * three row render paths in the 0.20.3 renderer set it). That attribute is
+ * this plugin's only dependency for locating the message area.
+ * `data-message-text` is only ever queried by the host, never assigned, so
+ * selecting on it would be a phantom dependency.
  */
-export const DEFAULT_MESSAGE_LINK_SELECTOR = '[data-message-id], [data-message-text]';
+export const DEFAULT_MESSAGE_LINK_SELECTOR = '[data-message-id]';
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -126,16 +129,26 @@ function serverIdOf(value: unknown): string | null {
 }
 
 /**
+ * Outcome of the local-identity confirmation:
+ * - `match`: both ids are known and equal; this installation may mount.
+ * - `mismatch`: both ids are known and different; this installation belongs
+ *   to a remote host. That is the normal multi-host case, not a failure.
+ * - `query-failed`: the bounded lookups never yielded both ids (or the
+ *   plugin was unloaded while they were in flight).
+ */
+export type IdentityConfirmation = "match" | "mismatch" | "query-failed";
+
+/**
  * Confirms that this installation's daemon is the desktop's own daemon.
  *
  * Both ids can be missing while the daemon is still starting, and either
  * lookup can hang. Every attempt is bounded by `timeoutMs` and repeated after
  * each delay in `retryDelaysMs`. Once both ids are known the answer is
  * final: equal ids match, different ids mean this installation belongs to a
- * remote host and must never mount. Returns false when the lookups never
- * yielded a match.
+ * remote host and must never mount. Returns `query-failed` when the lookups
+ * never yielded both ids within the bounded attempts.
  */
-export async function confirmLocalIdentity(options: IdentityOptions): Promise<boolean> {
+export async function confirmLocalIdentity(options: IdentityOptions): Promise<IdentityConfirmation> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       const [native, installation] = await withTimeout(
@@ -143,16 +156,16 @@ export async function confirmLocalIdentity(options: IdentityOptions): Promise<bo
         options.timeoutMs,
         "identity lookup timed out",
       );
-      if (options.isCancelled()) return false;
+      if (options.isCancelled()) return "query-failed";
       const localId = serverIdOf(native);
       const installationId = serverIdOf(installation);
-      if (localId && installationId) return localId === installationId;
+      if (localId && installationId) return localId === installationId ? "match" : "mismatch";
     } catch {
       // A hanging or failing lookup is indistinguishable from "not ready yet".
     }
-    if (options.isCancelled()) return false;
+    if (options.isCancelled()) return "query-failed";
     if (attempt >= options.retryDelaysMs.length) {
-      return false;
+      return "query-failed";
     }
     await options.sleep(options.retryDelaysMs[attempt]!);
   }
@@ -262,14 +275,17 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         retryDelaysMs: surface.identityRetryDelaysMs ?? DEFAULT_IDENTITY_RETRY_DELAYS_MS,
         sleep: surface.sleep ?? defaultSleep,
         isCancelled: () => !active,
-      }).then((confirmed) => {
-        if (!confirmed) {
-          // Keep native link handling; do not launch remotely. Say why, so a
-          // silent plugin can be told apart from a missing one.
-          if (active) warn("[ctrl-click-explorer] 未能确认本机宿主身份，已放弃接管本地文件链接；重新加载插件可重试。");
+      }).then((confirmation) => {
+        if (confirmation === "match") {
+          mount();
           return;
         }
-        mount();
+        // A mismatch is the normal case for a remote host's installation:
+        // keep native link handling silently. Only a failed lookup is worth
+        // a warning, so a silent plugin can be told apart from a missing one.
+        if (confirmation === "query-failed" && active) {
+          warn("[ctrl-click-explorer] 未能确认本机宿主身份，已放弃接管本地文件链接；重新加载插件可重试。");
+        }
       });
     }
   } else {

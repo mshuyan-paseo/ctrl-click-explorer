@@ -31,7 +31,7 @@ test('keeps an invalid line reference as part of the file name, as Paseo does', 
   }
 });
 
-test('drops quotes around a path the way Paseo resolves inline-code links', () => {
+test('drops a matching pair of quotes around a path (deliberately stricter than Paseo)', () => {
   assert.equal(parseLocalPath('"C:/code/a.ts"'), 'C:\\code\\a.ts');
   assert.equal(parseLocalPath('`C:/code/a.ts`'), 'C:\\code\\a.ts');
   assert.equal(parseLocalPath("'C:/code/a.ts'"), 'C:\\code\\a.ts');
@@ -41,11 +41,14 @@ test('drops quotes around a path the way Paseo resolves inline-code links', () =
 });
 
 test('strips quotes only as a matching pair, keeping a lone quote that belongs to the name', () => {
-  // The apostrophe is part of the file name, exactly as Paseo's paired-quote rule keeps it.
+  // The apostrophe is part of the file name: it is neither a leading nor a
+  // trailing quote, so the plugin and the host both keep it.
   assert.equal(parseLocalPath("E:/dir/O'Brien"), "E:\\dir\\O'Brien");
   assert.equal(parseLocalPath("E:/dir/O'Brien:12"), "E:\\dir\\O'Brien");
   assert.equal(parseLocalPath(`E:/dir/"quoted`), 'E:\\dir\\"quoted');
-  // Mismatched quotes are not a pair: the path still starts with a quote, so it is no file link.
+  // Mismatched quotes are not a pair: the plugin hands the text back to Paseo
+  // (the host would strip the two quotes independently; this plugin is
+  // deliberately more conservative and does not open such paths itself).
   assert.equal(parseLocalPath(`"E:/dir/a'`), null);
   assert.equal(parseLocalPath('"E:/dir/a b.ts"'), 'E:\\dir\\a b.ts');
   assert.equal(parseLocalPath("'E:/dir/a b.ts'"), 'E:\\dir\\a b.ts');

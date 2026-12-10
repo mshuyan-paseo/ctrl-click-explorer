@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { installClickExplorer, isExecutablePath } from '../client/gesture.ts';
+import { DEFAULT_MESSAGE_LINK_SELECTOR, installClickExplorer, isExecutablePath } from '../client/gesture.ts';
 
 function harness(options = {}) {
   let handler;
@@ -299,6 +299,13 @@ test('Ctrl+click on a missing local file shows error and does not replay', async
 // ---------------------------------------------------------------------------
 // Linux mappings are confined to the message area
 // ---------------------------------------------------------------------------
+
+test('the default message-area selector depends only on data-message-id', () => {
+  // The 0.20.3 renderer sets data-message-id on every chat row container;
+  // data-message-text is only ever queried by the host, never assigned, so
+  // relying on it would be a phantom dependency (CC-R2-P2-2).
+  assert.equal(DEFAULT_MESSAGE_LINK_SELECTOR, '[data-message-id]');
+});
 
 test('a site-relative link outside the message area is never treated as a mapped Linux path', async () => {
   const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
