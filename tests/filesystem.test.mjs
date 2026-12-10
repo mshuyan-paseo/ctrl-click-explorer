@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { inspectLocalPath, probeLocalPath } from '../server/local-path.ts';
 
-test('resolves real directories and literal filenames, and rejects missing/relative paths', async () => {
+// The server only resolves Windows drive paths (see `normalizeAndValidatePath`
+// in server/local-path.ts), and these cases stat real files and folders.
+const WINDOWS_ONLY = process.platform !== 'win32' && '仅 Windows：server/local-path.ts 在非 win32 平台直接拒绝本地路径';
+const NON_WINDOWS_ONLY = process.platform === 'win32' && '仅非 Windows：固定“本地路径仅支持 Windows”的服务端契约';
+
+test('resolves real directories and literal filenames, and rejects missing/relative paths', { skip: WINDOWS_ONLY }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'paseo-ctrl-click-'));
   const file = join(dir, '中文 空格%20.md');
   try {
@@ -17,7 +22,7 @@ test('resolves real directories and literal filenames, and rejects missing/relat
   } finally { await unlink(file); await rmdir(dir); }
 });
 
-test('probeLocalPath returns structured result for real file, directory and missing paths', async () => {
+test('probeLocalPath returns structured result for real file, directory and missing paths', { skip: WINDOWS_ONLY }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'paseo-ctrl-click-'));
   const file = join(dir, 'probe.md');
   try {
@@ -43,7 +48,20 @@ test('probeLocalPath returns structured result for real file, directory and miss
   } finally { await unlink(file); await rmdir(dir); }
 });
 
-test('probeLocalPath rejects invalid drive paths', async () => {
+test('probeLocalPath rejects invalid drive paths', { skip: WINDOWS_ONLY }, async () => {
   await assert.rejects(probeLocalPath({ path: 'C:relative' }), /绝对路径/);
   await assert.rejects(probeLocalPath({ path: 'relative' }), /绝对路径/);
+});
+
+test('off Windows the server refuses every local path before touching the file system', { skip: NON_WINDOWS_ONLY }, async () => {
+  // Product contract: this plugin only opens Windows paths. A drive-looking
+  // path, a relative path and a path that really exists here must all be
+  // refused with the same explicit message instead of being resolved.
+  const dir = await mkdtemp(join(tmpdir(), 'paseo-ctrl-click-'));
+  try {
+    for (const path of ['C:\\Windows', 'C:relative', '../relative', dir]) {
+      await assert.rejects(probeLocalPath({ path }), /仅支持 Windows 本地路径/, path);
+      await assert.rejects(inspectLocalPath({ path }), /仅支持 Windows 本地路径/, path);
+    }
+  } finally { await rmdir(dir); }
 });

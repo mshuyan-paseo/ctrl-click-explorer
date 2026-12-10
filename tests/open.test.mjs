@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openLocalPathWithDeps } from '../server/open-path.ts';
 
-test('launches existing files and directories through the shell', async () => {
+// Opening reuses the Windows-only path resolution in server/local-path.ts,
+// and these cases stat real files and folders.
+const WINDOWS_ONLY = process.platform !== 'win32' && '仅 Windows：server/local-path.ts 在非 win32 平台直接拒绝本地路径';
+const NON_WINDOWS_ONLY = process.platform === 'win32' && '仅非 Windows：固定“本地路径仅支持 Windows”的服务端契约';
+
+test('launches existing files and directories through the shell', { skip: WINDOWS_ONLY }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'paseo-open-'));
   const file = join(dir, 'a b.txt');
   const launched = [];
@@ -18,7 +23,7 @@ test('launches existing files and directories through the shell', async () => {
   } finally { await unlink(file); await rmdir(dir); }
 });
 
-test('missing and relative paths never reach the shell', async () => {
+test('missing and relative paths never reach the shell', { skip: WINDOWS_ONLY }, async () => {
   const launched = [];
   const deps = { launch: async path => { launched.push(path); } };
   await assert.rejects(openLocalPathWithDeps({ path: 'E:\\no\\such\\file.txt' }, deps), /不存在/);
@@ -26,7 +31,7 @@ test('missing and relative paths never reach the shell', async () => {
   assert.deepEqual(launched, []);
 });
 
-test('a shell failure is reported back to the chat', async () => {
+test('a shell failure is reported back to the chat', { skip: WINDOWS_ONLY }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'paseo-open-'));
   const file = join(dir, 'a.txt');
   try {
@@ -36,4 +41,11 @@ test('a shell failure is reported back to the chat', async () => {
       /系统未能打开该文件/,
     );
   } finally { await unlink(file); await rmdir(dir); }
+});
+
+test('off Windows nothing is ever handed to the shell', { skip: NON_WINDOWS_ONLY }, async () => {
+  const launched = [];
+  const deps = { launch: async path => { launched.push(path); } };
+  await assert.rejects(openLocalPathWithDeps({ path: 'C:\\Windows\\notepad.exe' }, deps), /仅支持 Windows 本地路径/);
+  assert.deepEqual(launched, [], 'the refusal happens before any launcher runs');
 });
