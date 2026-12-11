@@ -181,6 +181,86 @@ test('a stuck open times out and releases busy without opening twice', async () 
   h.cleanup();
 });
 
+// A timeout only stops the waiting; the underlying call keeps running. Once
+// the user has been told "timed out", a late answer must not open, reveal or
+// replay anything (CC-R3-1).
+const TIMEOUT_MS = 20;
+const untilExpired = () => new Promise(resolve => setTimeout(resolve, 60));
+const FLUSH = async () => { for (let i = 0; i < 5; i += 1) await settled(); };
+
+test('a path that resolves after the timeout is not opened', async () => {
+  const slow = deferred();
+  const h = harness({ resolve: () => slow.promise, timeoutMs: TIMEOUT_MS });
+  h.click('C:/one');
+  await untilExpired();
+  assert.equal(h.errors.length, 1); assert.match(h.errors[0], /超时/);
+  slow.resolve({ exists: true, path: 'C:\\one', directory: 'C:\\one', kind: 'directory' });
+  await FLUSH();
+  assert.deepEqual(h.opens, [], 'a late answer must not open the file');
+  assert.equal(h.errors.length, 1, 'a late answer must not add a second notice');
+  h.cleanup();
+});
+
+test('a late "missing" answer after the timeout is not replayed to the page', async () => {
+  const slow = deferred();
+  const h = harness({ resolve: () => slow.promise, timeoutMs: TIMEOUT_MS });
+  h.click('C:/one');
+  await untilExpired();
+  assert.equal(h.errors.length, 1); assert.match(h.errors[0], /超时/);
+  slow.resolve({ exists: false, path: 'C:\\one', code: 'ENOENT' });
+  await FLUSH();
+  assert.deepEqual(h.replays, [], 'the click was already reported as timed out');
+  assert.deepEqual(h.opens, []);
+  h.cleanup();
+});
+
+test('a confirmation accepted after the timeout does not launch the executable', async () => {
+  const answer = deferred();
+  const h = harness({ confirm: () => answer.promise, timeoutMs: TIMEOUT_MS });
+  h.click('C:/work/app.exe');
+  await untilExpired();
+  assert.equal(h.asks.length, 1, 'the path resolved and the confirmation was requested');
+  assert.equal(h.errors.length, 1); assert.match(h.errors[0], /超时/);
+  answer.resolve(true);
+  await FLUSH();
+  assert.deepEqual(h.opens, [], 'an "OK" that arrives after the timeout must not launch anything');
+  h.cleanup();
+});
+
+test('a Ctrl+click whose target list arrives after the timeout does not reveal', async () => {
+  const slow = deferred();
+  const reveals = [];
+  const desktop = { platform: 'win32', editor: {
+    listTargets: () => slow.promise,
+    openTarget: async input => { reveals.push(input); },
+  } };
+  const h = harness({ desktop, timeoutMs: TIMEOUT_MS,
+    resolve: path => ({ exists: true, path, directory: 'C:\\work', kind: 'file' }) });
+  h.click('C:/work/report.md', { ctrlKey: true });
+  await untilExpired();
+  assert.equal(h.errors.length, 1); assert.match(h.errors[0], /超时/);
+  slow.resolve([{ id: 'explorer', kind: 'file-manager' }]);
+  await FLUSH();
+  assert.deepEqual(reveals, [], 'a late target list must not open the file manager');
+  h.cleanup();
+});
+
+test('a path that resolves after the plugin was disabled is not opened or replayed', async () => {
+  for (const late of [{ exists: true, path: 'C:\\one', directory: 'C:\\one', kind: 'directory' },
+    { exists: false, path: 'C:\\one', code: 'ENOENT' }]) {
+    const slow = deferred();
+    const h = harness({ resolve: () => slow.promise });
+    h.click('C:/one');
+    await settled();
+    h.cleanup();
+    slow.resolve(late);
+    await FLUSH();
+    assert.deepEqual(h.opens, [], 'disabled: nothing is opened');
+    assert.deepEqual(h.replays, [], 'disabled: nothing is replayed');
+    assert.deepEqual(h.errors, [], 'disabled: no notice after unloading');
+  }
+});
+
 test('local failures surface as an error dialog', async () => {
   const h = harness({ resolve: async () => { throw new Error('目录或文件不存在，或无法访问（EACCES）'); } });
   h.click('C:/missing'); await settled();

@@ -188,13 +188,21 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const timeoutMs = surface.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
   const messageLinkSelector = surface.messageLinkSelector ?? DEFAULT_MESSAGE_LINK_SELECTOR;
 
-  const reveal = async (resolved: ResolvedPath) => {
+  /**
+   * One click's work. Timing out or unloading only stops the waiting; the
+   * underlying calls keep running. A voided operation is therefore checked
+   * after every `await`, so a late answer never opens, reveals or replays.
+   */
+  type Operation = { live: boolean };
+  const isLive = (operation: Operation) => operation.live && active;
+
+  const reveal = async (operation: Operation, resolved: ResolvedPath) => {
     if (!resolved.exists) return;
     const editor = desktop.editor;
     if (!editor) throw new Error("当前桌面端没有可用的文件管理器。");
     const target = (await editor.listTargets()).find((item) => item.kind === "file-manager");
+    if (!isLive(operation)) return;
     if (!target) throw new Error("当前桌面端没有可用的文件管理器。");
-    if (!active) return;
     await editor.openTarget({
       editorId: target.id,
       workspacePath: resolved.directory,
@@ -202,8 +210,15 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     });
   };
 
-  const open = async (event: DomClickEvent, anchor: DomElement, path: string, linuxPath: string | null) => {
+  const open = async (
+    operation: Operation,
+    event: DomClickEvent,
+    anchor: DomElement,
+    path: string,
+    linuxPath: string | null,
+  ) => {
     const resolved = await actions.resolvePath(path);
+    if (!isLive(operation)) return;
     if (!resolved.exists) {
       if (!event.ctrlKey) {
         // currentTarget is null once dispatch ends, so replay the captured anchor.
@@ -215,11 +230,11 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
       return;
     }
     if (event.ctrlKey) {
-      await reveal(resolved);
+      await reveal(operation, resolved);
       return;
     }
     if (isExecutablePath(resolved.path) && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
-    if (!active) return;
+    if (!isLive(operation)) return;
     await actions.openPath(resolved.path);
   };
 
@@ -244,11 +259,14 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     event.stopImmediatePropagation();
     busy = true;
     inFlight = anchor;
+    const operation: Operation = { live: true };
     void (async () => {
       try {
-        await withTimeout(open(event, anchor, target.path, target.linuxPath), timeoutMs,
+        await withTimeout(open(operation, event, anchor, target.path, target.linuxPath), timeoutMs,
           `操作超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`);
       } catch (error) {
+        // The wait is over: whatever this operation still returns is ignored.
+        operation.live = false;
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);
         const origin = target.linuxPath ? `\n\n链接中的 Linux 路径 ${target.linuxPath} 按“Linux 路径映射”设置换算为 ${target.path}；如果本机位置不同，请在设置中调整映射。` : "";
