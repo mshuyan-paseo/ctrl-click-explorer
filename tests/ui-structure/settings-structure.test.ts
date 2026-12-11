@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { act } from "react-test-renderer";
-import { renderStructure, assertCleanStructure, structureStats } from "../../scripts/ui-structure/structure-check.ts";
+import { renderStructure, assertCleanStructure, structureStats, unmountStructure } from "../../scripts/ui-structure/structure-check.ts";
 import { harness, resetHarness } from "../../scripts/ui-structure/harness-state.ts";
 import { PathMappingSettings } from "../../client/settings.tsx";
 import { pathMappingSettings, MAX_PATH_MAPPINGS } from "../../shared/path-mapping.ts";
@@ -24,7 +24,7 @@ function ready(values: unknown, extra: Record<string, unknown> = {}) {
   return {
     status: "ready",
     values: pathMappingSettings.schema.parse(values),
-    revision: 1,
+    revision: "1",
     saving: false,
     saveError: null,
     save: async () => true,
@@ -48,7 +48,7 @@ test("loading: structure clean", async () => {
   harness.settingsOverride = { status: "loading" };
   const renderer = await renderStructure(h(PathMappingSettings, props));
   assertCleanStructure(renderer.toJSON());
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("invalid (error): structure clean, retry + reset actions present", async () => {
@@ -58,7 +58,7 @@ test("invalid (error): structure clean, retry + reset actions present", async ()
   assertCleanStructure(renderer.toJSON());
   assert.ok(countActions(renderer, "重新读取") >= 1);
   assert.ok(countActions(renderer, "恢复默认映射") >= 1);
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("empty defaults: structure clean, no mapping cards", async () => {
@@ -67,7 +67,7 @@ test("empty defaults: structure clean, no mapping cards", async () => {
   const result = assertCleanStructure(renderer.toJSON());
   assert.ok(result.stats.cards >= 2, `expected description + action cards, got ${result.stats.cards}`);
   assert.equal(countActions(renderer, "删除这条映射"), 0);
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("full data (two mappings): structure clean, per-mapping sibling cards", async () => {
@@ -77,7 +77,7 @@ test("full data (two mappings): structure clean, per-mapping sibling cards", asy
   const result = assertCleanStructure(renderer.toJSON());
   assert.equal(countActions(renderer, "删除这条映射"), 2);
   assert.ok(result.stats.cards >= 4, `description + 2 mapping + action cards expected, got ${result.stats.cards}`);
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("saving (rows disabled/locked): structure clean", async () => {
@@ -88,7 +88,7 @@ test("saving (rows disabled/locked): structure clean", async () => {
   assert.equal(renderer.root.findByProps({ label: "保存映射" }).props.disabled, true);
   assert.equal(renderer.root.findByProps({ label: "添加映射" }).props.disabled, true);
   assert.equal(renderer.root.findAll((n: any) => typeof n.type === "string" && n.props?.label === "删除这条映射")[0].props.disabled, true);
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("max mappings (add locked): structure clean", async () => {
@@ -99,7 +99,7 @@ test("max mappings (add locked): structure clean", async () => {
   assertCleanStructure(renderer.toJSON());
   assert.equal(renderer.root.findByProps({ label: "添加映射" }).props.disabled, true);
   assert.equal(countActions(renderer, "删除这条映射"), MAX_PATH_MAPPINGS);
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("saveError notice: structure clean", async () => {
@@ -107,7 +107,7 @@ test("saveError notice: structure clean", async () => {
   harness.settingsOverride = ready({ mappings: fullMappings }, { saveError: "conflict" });
   const renderer = await renderStructure(h(PathMappingSettings, props));
   assertCleanStructure(renderer.toJSON());
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("compact render: structure identical (screen does not branch on layout)", async () => {
@@ -118,8 +118,8 @@ test("compact render: structure identical (screen does not branch on layout)", a
   assertCleanStructure(wide.toJSON());
   assertCleanStructure(compact.toJSON());
   assert.deepEqual(structureStats(compact.toJSON()), structureStats(wide.toJSON()));
-  wide.unmount();
-  compact.unmount();
+  await unmountStructure(wide);
+  await unmountStructure(compact);
 });
 
 test("interaction: add a mapping — new sibling card stays clean", async () => {
@@ -133,7 +133,7 @@ test("interaction: add a mapping — new sibling card stays clean", async () => 
   assertCleanStructure(renderer.toJSON());
   assert.equal(countActions(renderer, "删除这条映射"), 1);
   assert.equal(structureStats(renderer.toJSON()).cards, before + 1);
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("interaction: remove a mapping — remaining cards stay clean", async () => {
@@ -145,7 +145,7 @@ test("interaction: remove a mapping — remaining cards stay clean", async () =>
   });
   assertCleanStructure(renderer.toJSON());
   assert.equal(countActions(renderer, "删除这条映射"), 1);
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
 
 test("interaction: reset defaults — structure clean", async () => {
@@ -156,5 +156,5 @@ test("interaction: reset defaults — structure clean", async () => {
     renderer.root.findByProps({ label: "恢复默认映射" }).props.onPress();
   });
   assertCleanStructure(renderer.toJSON());
-  renderer.unmount();
+  await unmountStructure(renderer);
 });
