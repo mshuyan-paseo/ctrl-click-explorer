@@ -30,7 +30,17 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision]);
 
-  if (settings.status === "loading") return <SettingsRow label="正在读取路径映射…" />;
+  if (settings.status === "loading") {
+    // P5 (canonical-v3 runtime U2): a host row must sit in a card slot / section, never bare at
+    // the surface root — same chrome as the invalid branch below.
+    return (
+      <SettingsSection title="Linux 路径映射">
+        <SettingsCard>
+          <SettingsRow label="正在读取路径映射…" />
+        </SettingsCard>
+      </SettingsSection>
+    );
+  }
   if (settings.status !== "ready") {
     return (
       <SettingsSection title="Linux 路径映射">
