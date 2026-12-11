@@ -1,11 +1,27 @@
 import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 
+/**
+ * Unified ADS contract (A3-4.1), enforced independently of the client: the
+ * resolve/open RPCs accept arbitrary strings, so any colon after the drive
+ * prefix (`::$DATA`, `::$INDEX_ALLOCATION`, any `:stream`) is rejected before
+ * and after normalization. Numeric line references are the shared parser's job
+ * and never reach this boundary; a second colon here is always a stream suffix.
+ */
+function rejectStreamSuffix(path: string): void {
+  if (path.slice(2).includes(":")) {
+    throw new Error(`路径盘符之后不得包含冒号（疑似 NTFS ADS 流后缀），已拒绝：${path}`);
+  }
+}
+
 function normalizeAndValidatePath(path: string): string {
   if (process.platform !== "win32") throw new Error("仅支持 Windows 本地路径。");
   // The client has decoded the link already. Do not decode real filename twice.
   if (!/^[a-z]:[\\/]/i.test(path) || /[\x00-\x1f]/.test(path)) throw new Error("需要 Windows 盘符开头的本地绝对路径。");
-  return win32.normalize(path);
+  rejectStreamSuffix(path);
+  const normalized = win32.normalize(path);
+  rejectStreamSuffix(normalized);
+  return normalized;
 }
 
 export async function probeLocalPath({ path }: { path: string }) {

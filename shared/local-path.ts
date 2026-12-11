@@ -55,6 +55,19 @@ function decodePath(path: string): string {
 }
 
 /**
+ * Unified ADS contract (A3-4.1): after the drive prefix `^[a-zA-Z]:[\\/]` a
+ * Windows local path must contain no further colon. `::$DATA`,
+ * `::$INDEX_ALLOCATION` and any `:stream` are NTFS alternate data stream
+ * suffixes, not file names; they would bypass the extension-based executable
+ * confirmation while stat still hits the real file. Valid numeric `:line` /
+ * `:line:col` references are already stripped by `stripInlineLines` before this
+ * check runs. Such links are handed back to Paseo (null), never opened here.
+ */
+function hasStreamSuffix(path: string): boolean {
+  return path.slice(2).includes(":");
+}
+
+/**
  * Deliberately more conservative than Paseo. The host strips one leading and
  * one trailing quote independently (any of ' " `, not necessarily the same
  * character); this plugin only strips a matching pair of the same quote
@@ -92,9 +105,15 @@ export function parseLinkTarget(href: string, mappings: readonly PathMapping[] =
   if (withoutHash === null) return null;
   const normalized = normalize(decodePath(withoutHash));
   if (!normalized || CONTROL.test(normalized)) return null;
-  if (WINDOWS_DRIVE.test(normalized)) return { path: normalized.replace(/\//g, "\\"), linuxPath: null };
+  if (WINDOWS_DRIVE.test(normalized)) {
+    if (hasStreamSuffix(normalized)) return null;
+    return { path: normalized.replace(/\//g, "\\"), linuxPath: null };
+  }
   const mapped = mapLinuxPath(normalized, mappings);
-  return mapped ? { path: mapped, linuxPath: normalized } : null;
+  // A mapped Linux path must obey the same contract: a colon in the source
+  // would otherwise smuggle a stream suffix into the Windows result.
+  if (!mapped || hasStreamSuffix(mapped)) return null;
+  return { path: mapped, linuxPath: normalized };
 }
 
 export function parseLocalPath(href: string, mappings: readonly PathMapping[] = []): string | null {
