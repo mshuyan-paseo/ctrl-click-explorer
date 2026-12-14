@@ -132,11 +132,13 @@ function requireCleanDev() {
   }
 }
 
-// Pre-release build gate (COMMON-R6 §4.1). Runs `npm run build:check` — the canonical
-// import-boundary + UI-contract gates — so a failing check aborts the release. Skipped for
-// minimal fixtures that declare no build:check script (e.g. the release selftest).
-// npm is invoked without a shell argument string (dsh-orchestrator@acd8102 pattern) to avoid
-// DEP0190 and Windows quoting issues.
+// Pre-release gate (COMMON-R6 §4.1): the canonical typecheck + import-boundary /
+// UI-contract build check + the full test suite (which includes test:ui-structure
+// via `npm test`). It runs only after the idempotent-tag check, so re-running an
+// already released version stays a fast no-op instead of re-running every gate.
+// A missing package.json or an unreadable one is a hard error now: swallowing it
+// would silently skip the gates. npm is invoked without a shell argument string
+// (dsh-orchestrator@acd8102 pattern) to avoid DEP0190 and Windows quoting issues.
 function runNpmScript(scriptName) {
   const npmExecPath = process.env.npm_execpath;
   let result;
@@ -160,14 +162,12 @@ function runNpmScript(scriptName) {
   }
 }
 
-function requireBuildCheck() {
-  let pkg;
-  try {
-    pkg = JSON.parse(readFileSync(join(cwd, PACKAGE), 'utf8'));
-  } catch {
-    return;
-  }
-  if (pkg.scripts && pkg.scripts['build:check']) runNpmScript('build:check');
+function runWorkspaceChecks() {
+  const pkg = JSON.parse(readFileSync(join(cwd, PACKAGE), 'utf8'));
+  const scripts = pkg.scripts ?? {};
+  if (scripts.typecheck) runNpmScript('typecheck');
+  if (scripts['build:check']) runNpmScript('build:check');
+  if (scripts.test) runNpmScript('test');
 }
 
 function publishLocalRefs(base, commit, tagRef, tagObject) {
@@ -198,7 +198,6 @@ function release(input) {
   if (process.env.GIT_INDEX_FILE) throw new Error('Unset GIT_INDEX_FILE before releasing');
   cwd = git(['rev-parse', '--show-toplevel']);
   requireCleanDev();
-  requireBuildCheck();
   const base = git(['rev-parse', 'HEAD']);
   const { version, current, edits } = prepareMetadata(base, input);
   const tag = 'v' + version;
@@ -215,6 +214,7 @@ function release(input) {
   }
   if (version === current) throw new Error('This version is already in package.json without a matching release tag');
 
+  runWorkspaceChecks();
   const tree = createTree(base, edits);
   const message = 'Release ' + tag;
   const commit = git(['commit-tree', tree, '-p', base, '-m', message]);

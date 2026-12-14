@@ -86,3 +86,25 @@ test('ignores websites, relative paths, network shares and executable URL scheme
     assert.equal(parseLocalPath(href), null, href);
   }
 });
+
+test('rejects path components Win32 would silently rewrite (trailing dots or spaces)', () => {
+  for (const href of [
+    'C:/work/setup.exe.',
+    'C:/work/foo .cmd.',
+    'C:/work/foo .cmd./note.txt',
+    'C:/work/dir./a.txt',
+    'C:/work/dir /a.txt',
+    'C:/work/..',
+    'file:///C:/work/setup.exe.',
+  ]) {
+    assert.equal(parseLocalPath(href), null, href);
+  }
+  // A dot inside the name (or before the extension) is a normal file name.
+  assert.equal(parseLocalPath('C:/work/a.b.c'), 'C:\\work\\a.b.c');
+  // The same contract applies after a Linux-to-Windows mapping.
+  assert.equal(parseLocalPath('/e/work/dir./a.txt', [{ linux: '/e/', windows: 'E:\\' }]), null);
+  assert.equal(parseLocalPath('/e/work/foo .cmd./a.txt', [{ linux: '/e/', windows: 'E:\\' }]), null);
+  // A trailing space is trimmed by the same normalization a browser paste goes
+  // through; the returned path is the real file, so the executable guard sees it.
+  assert.equal(parseLocalPath('C:/work/setup.exe '), 'C:\\work\\setup.exe');
+});

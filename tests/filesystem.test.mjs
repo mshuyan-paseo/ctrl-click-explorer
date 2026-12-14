@@ -53,6 +53,20 @@ test('probeLocalPath rejects invalid drive paths', { skip: WINDOWS_ONLY }, async
   await assert.rejects(probeLocalPath({ path: 'relative' }), /绝对路径/);
 });
 
+test('probeLocalPath rejects components Windows would silently strip', { skip: WINDOWS_ONLY }, async () => {
+  // `stat('C:\\work\\setup.exe.')` would hit setup.exe, so the server refuses the
+  // link before it can bypass the client's executable confirmation.
+  for (const path of [
+    'C:\\work\\setup.exe.',
+    'C:\\work\\foo .cmd.\\note.txt',
+    'C:\\work\\dir.\\a.txt',
+    'C:\\work\\dir \\a.txt',
+  ]) {
+    await assert.rejects(probeLocalPath({ path }), /点号或空格/, path);
+    await assert.rejects(inspectLocalPath({ path }), /点号或空格/, path);
+  }
+});
+
 test('off Windows the server refuses every local path before touching the file system', { skip: NON_WINDOWS_ONLY }, async () => {
   // Product contract: this plugin only opens Windows paths. A drive-looking
   // path, a relative path and a path that really exists here must all be

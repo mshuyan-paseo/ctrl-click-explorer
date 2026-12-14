@@ -19,13 +19,16 @@ export default function contribute(server: PluginServerContext) {
     let changed = false;
     const stop = mappingSettings.subscribe((state) => {
       changed = true;
-      void context.push({ mappings: currentMappings(state) });
+      // A push rejected by an aborted subscription must not become an
+      // unhandled rejection; the watch owner is gone, so there is nobody to
+      // deliver it to.
+      context.push({ mappings: currentMappings(state) }).catch(() => {});
     });
     // The initial read may race the subscription's first push; whichever lands
     // first wins and the other is suppressed.
     void mappingSettings.read().then((state) => {
-      if (!changed && !context.signal.aborted) void context.push({ mappings: currentMappings(state) });
-    }).catch((error: Error) => console.warn(`[path-mappings] read fail :: ${error.message}`));
+      if (!changed && !context.signal.aborted) return context.push({ mappings: currentMappings(state) });
+    }).catch((error: Error) => console.warn(`[path-mappings] read/push fail :: ${error.message}`));
     return stop;
   });
   return () => {};

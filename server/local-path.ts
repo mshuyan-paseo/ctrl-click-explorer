@@ -14,6 +14,18 @@ function rejectStreamSuffix(path: string): void {
   }
 }
 
+/**
+ * Win32 resolves a component ending in dots or spaces by dropping them
+ * (`setup.exe.` -> `setup.exe`), so `stat` and `explorer.exe` can hit a
+ * different file than the one the link showed. Reject every such component at
+ * the server boundary as well, independently of the shared parser.
+ */
+function rejectTrailingDotOrSpace(path: string): void {
+  if (path.split(/[\\/]/).some((segment) => segment.length > 0 && /[. ]$/.test(segment))) {
+    throw new Error(`路径段不得以点号或空格结尾（Windows 会静默去掉它们），已拒绝：${path}`);
+  }
+}
+
 function normalizeAndValidatePath(path: string): string {
   if (process.platform !== "win32") throw new Error("仅支持 Windows 本地路径。");
   // The client has decoded the link already. Do not decode real filename twice.
@@ -21,6 +33,7 @@ function normalizeAndValidatePath(path: string): string {
   rejectStreamSuffix(path);
   const normalized = win32.normalize(path);
   rejectStreamSuffix(normalized);
+  rejectTrailingDotOrSpace(normalized);
   return normalized;
 }
 

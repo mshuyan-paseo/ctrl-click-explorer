@@ -103,7 +103,10 @@ const EXECUTABLE_EXTENSIONS = new Set([
 ]);
 
 export function isExecutablePath(path: string): boolean {
-  const name = path.slice(path.lastIndexOf("\\") + 1);
+  // Win32 silently drops trailing dots and spaces from a path component, so
+  // `setup.exe.` opens `setup.exe`. Strip them before reading the extension,
+  // otherwise the confirmation guard would never see the executable.
+  const name = path.slice(path.lastIndexOf("\\") + 1).replace(/[. ]+$/, "");
   const dot = name.lastIndexOf(".");
   return dot > 0 && EXECUTABLE_EXTENSIONS.has(name.slice(dot).toLowerCase());
 }
@@ -187,6 +190,9 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const stops: (() => void)[] = [];
   const timeoutMs = surface.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
   const messageLinkSelector = surface.messageLinkSelector ?? DEFAULT_MESSAGE_LINK_SELECTOR;
+  const timeoutMessage = () => `操作超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`;
+  /** One backend RPC is bounded; a human confirmation is deliberately not. */
+  const timed = <T>(work: Promise<T>): Promise<T> => withTimeout(work, timeoutMs, timeoutMessage());
 
   /**
    * One click's work. Timing out or unloading only stops the waiting; the
@@ -200,14 +206,15 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     if (!resolved.exists) return;
     const editor = desktop.editor;
     if (!editor) throw new Error("当前桌面端没有可用的文件管理器。");
-    const target = (await editor.listTargets()).find((item) => item.kind === "file-manager");
+    const targets = await timed(editor.listTargets());
+    const target = targets.find((item) => item.kind === "file-manager");
     if (!isLive(operation)) return;
     if (!target) throw new Error("当前桌面端没有可用的文件管理器。");
-    await editor.openTarget({
+    await timed(editor.openTarget({
       editorId: target.id,
       workspacePath: resolved.directory,
       ...(resolved.kind === "file" ? { filePath: resolved.path } : {}),
-    });
+    }));
   };
 
   const open = async (
@@ -217,7 +224,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     path: string,
     linuxPath: string | null,
   ) => {
-    const resolved = await actions.resolvePath(path);
+    const resolved = await timed(actions.resolvePath(path));
     if (!isLive(operation)) return;
     if (!resolved.exists) {
       if (!event.ctrlKey) {
@@ -233,9 +240,11 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
       await reveal(operation, resolved);
       return;
     }
+    // The confirmation is not a backend RPC: a user may need more than the RPC
+    // timeout to read it, and timing it out would discard a valid "yes".
     if (isExecutablePath(resolved.path) && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
     if (!isLive(operation)) return;
-    await actions.openPath(resolved.path);
+    await timed(actions.openPath(resolved.path));
   };
 
   const click = (event: DomClickEvent) => {
@@ -262,8 +271,9 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     const operation: Operation = { live: true };
     void (async () => {
       try {
-        await withTimeout(open(operation, event, anchor, target.path, target.linuxPath), timeoutMs,
-          `操作超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`);
+        // Every backend call above is individually bounded; the human
+        // confirmation in `open` intentionally is not.
+        await open(operation, event, anchor, target.path, target.linuxPath);
       } catch (error) {
         // The wait is over: whatever this operation still returns is ignored.
         operation.live = false;

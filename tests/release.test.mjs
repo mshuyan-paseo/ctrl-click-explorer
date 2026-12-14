@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,7 +52,7 @@ function fixture(t, options = {}) {
   git('add', '.');
   git('commit', '-qm', 'Initial fixture');
   const before = git('rev-parse', 'HEAD');
-  const run = (argument) => spawnSync(process.execPath, [script, argument], { cwd, env, encoding: 'utf8' });
+  const run = (argument, extraEnv = {}) => spawnSync(process.execPath, [script, argument], { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8' });
   const unchanged = (tags = '') => {
     assert.equal(git('rev-parse', 'HEAD'), before);
     assert.equal(git('tag', '--list'), tags);
@@ -169,4 +169,66 @@ test('completes release when the build:check script passes', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(read('package.json').version, '0.2.4');
   assert.equal(git('tag', '--list'), 'v0.2.4');
+});
+
+test('runs typecheck, build:check and test in order before creating refs', (t) => {
+  const gate = (label) => `node -e "require('fs').appendFileSync(process.env.GATE_LOG,'${label}\\n')"`;
+  const { read, run, git } = fixture(t, {
+    scripts: { typecheck: gate('typecheck'), 'build:check': gate('build'), test: gate('test') },
+  });
+  const gateLog = join(realpathSync(tmpdir()), `paseo-release-gate-${Math.random().toString(36).slice(2)}.log`);
+  try {
+    const result = run('patch', { GATE_LOG: gateLog });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(gateLog, 'utf8'), 'typecheck\nbuild\ntest\n');
+    assert.equal(read('package.json').version, '0.2.4');
+    assert.equal(git('tag', '--list'), 'v0.2.4');
+  } finally {
+    rmSync(gateLog, { force: true });
+  }
+});
+
+test('blocks release when the test suite fails and leaves everything untouched', (t) => {
+  const { read, run, unchanged } = fixture(t, {
+    scripts: { test: 'node -e "process.exit(1)"' },
+  });
+  const result = run('patch');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /test failed/);
+  unchanged();
+  assert.equal(read('package.json').version, '0.2.3');
+});
+
+test('an existing tag is rejected before any workspace gate runs', (t) => {
+  const { git, run, unchanged } = fixture(t, {
+    scripts: { 'build:check': 'node -e "require(\'fs\').writeFileSync(process.env.GATE_LOG,\'1\')"' },
+  });
+  const gateLog = join(realpathSync(tmpdir()), `paseo-release-gate-${Math.random().toString(36).slice(2)}.log`);
+  try {
+    git('tag', 'v0.2.4');
+    const result = run('0.2.4', { GATE_LOG: gateLog });
+    assert.match(result.stderr, /tag.*exists/i);
+    unchanged('v0.2.4');
+    assert.equal(existsSync(gateLog), false, 'the tag check returns before the gates');
+  } finally {
+    rmSync(gateLog, { force: true });
+  }
+});
+
+test('re-running an already released version does not run the gates again', (t) => {
+  const { run } = fixture(t, {
+    scripts: { 'build:check': 'node -e "require(\'fs\').appendFileSync(process.env.GATE_LOG,\'gate\\n\')"' },
+  });
+  const gateLog = join(realpathSync(tmpdir()), `paseo-release-gate-${Math.random().toString(36).slice(2)}.log`);
+  try {
+    const first = run('patch', { GATE_LOG: gateLog });
+    assert.equal(first.status, 0, first.stderr);
+    rmSync(gateLog, { force: true });
+    const again = run('0.2.4', { GATE_LOG: gateLog });
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, /already released/);
+    assert.equal(existsSync(gateLog), false, 'the idempotent no-op returns before the gates');
+  } finally {
+    rmSync(gateLog, { force: true });
+  }
 });

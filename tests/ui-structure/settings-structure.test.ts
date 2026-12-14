@@ -49,6 +49,7 @@ test("loading: structure clean and renders the host Loading state", async () => 
   const renderer = await renderStructure(h(PathMappingSettings, props));
   assertCleanStructure(renderer.toJSON());
   assert.equal(renderer.root.findAllByType("Loading" as any).length, 1);
+  assert.equal(renderer.root.findAllByType("SettingsCard" as any).length, 0, "the transient loading state is not wrapped in a card");
   assert.equal(
     renderer.root.findAll(
       (node) => (node.children ?? []).some((child) => typeof child === "string" && child.includes("正在读取")),
@@ -115,6 +116,31 @@ test("saveError notice: structure clean", async () => {
   harness.settingsOverride = ready({ mappings: fullMappings }, { saveError: "conflict" });
   const renderer = await renderStructure(h(PathMappingSettings, props));
   assertCleanStructure(renderer.toJSON());
+  await unmountStructure(renderer);
+});
+
+test("a failed save shows the real saveError instead of the generic conflict hint", async () => {
+  resetHarness();
+  harness.settingsOverride = ready(
+    { mappings: [] },
+    { save: async () => false, saveError: "设置写入磁盘失败：EACCES" },
+  );
+  const renderer = await renderStructure(h(PathMappingSettings, props));
+  await act(async () => {
+    renderer.root.findByProps({ label: "保存映射" }).props.onPress();
+  });
+  assert.equal(renderer.root.findByProps({ label: "保存映射" }).props.hint, "设置写入磁盘失败：EACCES");
+  await unmountStructure(renderer);
+});
+
+test("a plain save conflict keeps the generic retry hint", async () => {
+  resetHarness();
+  harness.settingsOverride = ready({ mappings: [] }, { save: async () => false, saveError: null });
+  const renderer = await renderStructure(h(PathMappingSettings, props));
+  await act(async () => {
+    renderer.root.findByProps({ label: "保存映射" }).props.onPress();
+  });
+  assert.equal(renderer.root.findByProps({ label: "保存映射" }).props.hint, "未保存：设置已在别处修改，请重新读取后再试。");
   await unmountStructure(renderer);
 });
 

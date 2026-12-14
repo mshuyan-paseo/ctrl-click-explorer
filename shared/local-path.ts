@@ -68,6 +68,16 @@ function hasStreamSuffix(path: string): boolean {
 }
 
 /**
+ * Win32 `GetFileAttributesEx` and `explorer.exe` silently drop trailing dots
+ * and spaces from every component, so `setup.exe.` or `dir.\\file.txt` resolve
+ * to a different real path than the one shown. Such a link would bypass the
+ * extension-based executable confirmation; hand it back to Paseo (null).
+ */
+function hasTrailingDotOrSpaceSegment(path: string): boolean {
+  return path.split(/[\\/]/).some((segment) => segment.length > 0 && /[. ]$/.test(segment));
+}
+
+/**
  * Deliberately more conservative than Paseo. The host strips one leading and
  * one trailing quote independently (any of ' " `, not necessarily the same
  * character); this plugin only strips a matching pair of the same quote
@@ -106,13 +116,14 @@ export function parseLinkTarget(href: string, mappings: readonly PathMapping[] =
   const normalized = normalize(decodePath(withoutHash));
   if (!normalized || CONTROL.test(normalized)) return null;
   if (WINDOWS_DRIVE.test(normalized)) {
-    if (hasStreamSuffix(normalized)) return null;
+    if (hasStreamSuffix(normalized) || hasTrailingDotOrSpaceSegment(normalized)) return null;
     return { path: normalized.replace(/\//g, "\\"), linuxPath: null };
   }
   const mapped = mapLinuxPath(normalized, mappings);
   // A mapped Linux path must obey the same contract: a colon in the source
-  // would otherwise smuggle a stream suffix into the Windows result.
-  if (!mapped || hasStreamSuffix(mapped)) return null;
+  // would otherwise smuggle a stream suffix into the Windows result, and a
+  // trailing dot/space segment would be silently rewritten by Win32.
+  if (!mapped || hasStreamSuffix(mapped) || hasTrailingDotOrSpaceSegment(mapped)) return null;
   return { path: mapped, linuxPath: normalized };
 }
 

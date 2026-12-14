@@ -214,16 +214,43 @@ test('a late "missing" answer after the timeout is not replayed to the page', as
   h.cleanup();
 });
 
-test('a confirmation accepted after the timeout does not launch the executable', async () => {
+test('a human confirmation may outlast the RPC timeout and still opens', async () => {
   const answer = deferred();
   const h = harness({ confirm: () => answer.promise, timeoutMs: TIMEOUT_MS });
   h.click('C:/work/app.exe');
   await untilExpired();
   assert.equal(h.asks.length, 1, 'the path resolved and the confirmation was requested');
-  assert.equal(h.errors.length, 1); assert.match(h.errors[0], /超时/);
+  assert.equal(h.errors.length, 0, 'the confirmation is not on the backend RPC clock');
   answer.resolve(true);
   await FLUSH();
-  assert.deepEqual(h.opens, [], 'an "OK" that arrives after the timeout must not launch anything');
+  assert.deepEqual(h.opens, ['C:\\work\\app.exe'], 'a "yes" after the RPC timeout is still honoured');
+  h.cleanup();
+});
+
+test('after a slow confirmation the open RPC still has its own timeout', async () => {
+  const answer = deferred();
+  const h = harness({ confirm: () => answer.promise, open: () => new Promise(() => {}), timeoutMs: TIMEOUT_MS });
+  h.click('C:/work/app.exe');
+  await untilExpired();
+  assert.equal(h.errors.length, 0, 'still waiting for the human');
+  answer.resolve(true);
+  await untilExpired();
+  assert.equal(h.errors.length, 1);
+  assert.match(h.errors[0], /超时/);
+  h.cleanup();
+});
+
+test('a stuck openTarget times out after the target list has resolved', async () => {
+  const desktop = { platform: 'win32', editor: {
+    listTargets: async () => [{ id: 'explorer', kind: 'file-manager' }],
+    openTarget: () => new Promise(() => {}),
+  } };
+  const h = harness({ desktop, timeoutMs: TIMEOUT_MS,
+    resolve: path => ({ exists: true, path, directory: 'C:\\work', kind: 'file' }) });
+  h.click('C:/work/report.md', { ctrlKey: true });
+  await untilExpired();
+  assert.equal(h.errors.length, 1);
+  assert.match(h.errors[0], /超时/);
   h.cleanup();
 });
 
@@ -298,6 +325,19 @@ test('only code-executing extensions require confirmation', () => {
   for (const path of ['C:\\a\\report.md', 'C:\\a\\archive.zip', 'C:\\a\\no-extension', 'C:\\a\\.env']) {
     assert.equal(isExecutablePath(path), false, path);
   }
+});
+
+test('trailing dots and spaces never hide an executable extension', () => {
+  // Win32 drops these before opening, so the guard must see setup.exe in all
+  // of them; otherwise `setup.exe.` would launch without confirmation.
+  for (const path of [
+    'C:\\a\\setup.exe.', 'C:\\a\\setup.exe ', 'C:\\a\\setup.exe. . ',
+    'C:\\a\\foo .cmd.', 'C:\\a\\run.ps1 ..', 'C:\\a\\setup.EXE.',
+  ]) {
+    assert.equal(isExecutablePath(path), true, path);
+  }
+  assert.equal(isExecutablePath('C:\\a\\app.exe.txt.'), false, 'the last real extension still decides');
+  assert.equal(isExecutablePath('C:\\a\\report.md.'), false);
 });
 
 function withMappings(initial) {

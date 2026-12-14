@@ -31,15 +31,9 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
   }, [revision]);
 
   if (settings.status === "loading") {
-    // The host's Loading fills the panel; the section keeps the same chrome as
-    // the other branches without inventing a host row for a transient state.
-    return (
-      <SettingsSection title="Linux 路径映射">
-        <SettingsCard>
-          <Loading />
-        </SettingsCard>
-      </SettingsSection>
-    );
+    // The host's Loading fills the panel. Wrapping it in SettingsCard would add
+    // empty chrome around a transient state the user cannot act on.
+    return <Loading />;
   }
   if (settings.status !== "ready") {
     return (
@@ -68,7 +62,11 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
     }
     setErrors([]);
     const saved = await settings.save({ mappings: result.mappings }, settings.revision);
-    setNotice(saved ? "已保存，立即生效。" : "未保存：设置已在别处修改，请重新读取后再试。");
+    if (saved) setNotice("已保存，立即生效。");
+    // A failed save may carry a real host reason (disk error, invalid write).
+    // Only a plain conflict without one falls back to the generic hint.
+    else if (!settings.saveError) setNotice("未保存：设置已在别处修改，请重新读取后再试。");
+    else setNotice("");
   };
 
   return (
@@ -119,7 +117,7 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
         />
         <SettingsAction
           label="保存映射"
-          hint={notice || (settings.saveError ? "上次保存失败，请重新读取后再试。" : undefined)}
+          hint={notice || settings.saveError || undefined}
           actionLabel={settings.saving ? "正在保存…" : "保存"}
           onPress={() => { void save(); }}
           disabled={settings.saving}
