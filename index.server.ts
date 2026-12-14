@@ -13,17 +13,20 @@ export default function contribute(server: PluginServerContext) {
   const currentMappings = (state: Awaited<ReturnType<typeof mappingSettings.read>>): PathMapping[] =>
     // Invalid settings intercept no Linux links: Paseo keeps handling them.
     state.status === "ready" ? state.values.mappings : [];
-  // Not async: a settled handler promise would close the subscription.
+  // SDK 0.21.2+ invokes a returned cleanup when the subscriber aborts, so the
+  // subscription owns its teardown instead of a separate signal listener.
   server.handle(pathMappingsWatch, (_input, context) => {
     let changed = false;
     const stop = mappingSettings.subscribe((state) => {
       changed = true;
       void context.push({ mappings: currentMappings(state) });
     });
-    context.signal.addEventListener("abort", () => stop(), { once: true });
+    // The initial read may race the subscription's first push; whichever lands
+    // first wins and the other is suppressed.
     void mappingSettings.read().then((state) => {
       if (!changed && !context.signal.aborted) void context.push({ mappings: currentMappings(state) });
     }).catch((error: Error) => console.warn(`[path-mappings] read fail :: ${error.message}`));
+    return stop;
   });
   return () => {};
 }

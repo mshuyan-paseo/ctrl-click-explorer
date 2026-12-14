@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
+import { Loading, SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import {
   MAX_PATH_MAPPINGS,
   pathMappingSettings,
@@ -31,12 +31,12 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
   }, [revision]);
 
   if (settings.status === "loading") {
-    // P5 (canonical-v3 runtime U2): a host row must sit in a card slot / section, never bare at
-    // the surface root — same chrome as the invalid branch below.
+    // The host's Loading fills the panel; the section keeps the same chrome as
+    // the other branches without inventing a host row for a transient state.
     return (
       <SettingsSection title="Linux 路径映射">
         <SettingsCard>
-          <SettingsRow label="正在读取路径映射…" />
+          <Loading />
         </SettingsCard>
       </SettingsSection>
     );

@@ -131,6 +131,13 @@ export const SettingsAction = makeRowDouble("SettingsAction");
 
 export const Icon = "Icon";
 export const ProviderIcon = "ProviderIcon";
+/**
+ * Opaque host node like Icon/ProviderIcon: keeps its props (project/size/displayName/testID)
+ * in the rendered tree for structural assertions. Added for SDK 0.21.3 (ProjectIconProps:
+ * project: ProjectRef, size?, displayName?, testID?); icon fetching/lettered fallback is
+ * host behavior and is not simulated.
+ */
+export const ProjectIcon = "ProjectIcon";
 export const Loading = "Loading";
 export const Markdown = "Markdown";
 export const ScrollView = "ScrollView";

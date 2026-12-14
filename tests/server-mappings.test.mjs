@@ -26,9 +26,10 @@ function host(initial) {
     subscribe() {
       const events = [];
       const controller = new AbortController();
-      const result = handlers.get(pathMappingsWatch.name)({}, { push: async event => { events.push(event); }, signal: controller.signal });
-      assert.equal(result, undefined, 'handler must not return a promise that would close the subscription');
-      return { events, close: () => controller.abort() };
+      const cleanup = handlers.get(pathMappingsWatch.name)({}, { push: async event => { events.push(event); }, signal: controller.signal });
+      // SDK 0.21.2+ keeps the subscription open and runs this cleanup on abort.
+      assert.equal(typeof cleanup, 'function', 'the handler returns the cleanup that owns the subscription');
+      return { events, close: () => { controller.abort(); cleanup(); } };
     },
     dispose,
   };

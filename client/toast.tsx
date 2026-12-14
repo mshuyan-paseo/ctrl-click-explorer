@@ -13,21 +13,34 @@ export type ToastBridge = {
  * bridge component is mounted through a contribution that allows rendering
  * nothing (a composer pill item), so the gesture can show toasts without
  * touching any DOM or host internals.
+ *
+ * One bridge mounts per visible agent tab, and split panes unmount their tab
+ * independently: a single `api` variable would be nulled by the first tab that
+ * closes while other tabs are still on screen. `useToast()` may also return the
+ * same host object for every mount, so each bridge is tracked by a unique token
+ * instead of by API identity; closing a tab removes only its own entry.
  */
 export function createToastBridge(): ToastBridge {
-  let api: ToastApi | null = null;
+  const entries: Array<{ token: number; api: ToastApi }> = [];
+  let tokenSeq = 0;
   function ToastBridge() {
     const toast = useToast();
     useEffect(() => {
-      api = toast;
-      return () => { if (api === toast) api = null; };
+      const token = ++tokenSeq;
+      entries.push({ token, api: toast });
+      return () => {
+        const index = entries.findIndex((entry) => entry.token === token);
+        if (index >= 0) entries.splice(index, 1);
+      };
     }, [toast]);
     return null;
   }
   return {
     ToastBridge,
     show: (message) => {
-      if (api) api.error(message);
+      // Oldest mounted tab first: stable while panes open and close.
+      const [first] = entries;
+      if (first) first.api.error(message);
       else console.warn(`[ctrl-click-explorer] ${message}`);
     },
   };

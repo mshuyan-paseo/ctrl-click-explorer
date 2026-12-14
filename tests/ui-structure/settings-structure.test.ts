@@ -43,11 +43,19 @@ function countActions(renderer: any, label: string): number {
   return renderer.root.findAll((n: any) => typeof n.type === "string" && n.props?.label === label).length;
 }
 
-test("loading: structure clean", async () => {
+test("loading: structure clean and renders the host Loading state", async () => {
   resetHarness();
   harness.settingsOverride = { status: "loading" };
   const renderer = await renderStructure(h(PathMappingSettings, props));
   assertCleanStructure(renderer.toJSON());
+  assert.equal(renderer.root.findAllByType("Loading" as any).length, 1);
+  assert.equal(
+    renderer.root.findAll(
+      (node) => (node.children ?? []).some((child) => typeof child === "string" && child.includes("正在读取")),
+    ).length,
+    0,
+    "the transient state no longer invents a host row",
+  );
   await unmountStructure(renderer);
 });
 
