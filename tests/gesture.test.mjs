@@ -485,6 +485,17 @@ test('interpreter scripts and installers ask for confirmation like Windows scrip
   assert.equal(isExecutablePath('C:\\a\\app.exe.txt'), false, 'the last extension decides');
 });
 
+test('macro-enabled Office documents ask before they are handed to the default program', () => {
+  for (const ext of ['docm', 'dotm', 'xlsm', 'xltm', 'xlam', 'pptm', 'potm', 'ppam', 'sldm', 'xlsb']) {
+    assert.equal(isExecutablePath(`C:\\docs\\budget.${ext}`), true, ext);
+    assert.equal(isExecutablePath(`C:\\docs/BUDGET.${ext.toUpperCase()}`), true, `${ext} (case)`);
+  }
+  for (const path of ['C:\\docs\\report.docx', 'C:\\docs\\budget.xlsx', 'C:\\docs\\slides.pptx', 'C:\\docs\\old.doc', 'C:\\docs\\old.xls', 'C:\\docs\\old.ppt']) {
+    assert.equal(isExecutablePath(path), false, `${path} cannot carry macros and must open directly`);
+  }
+  assert.equal(isExecutablePath('C:\\docs\\report.docx.exe'), true, 'the last extension still decides');
+});
+
 test('a mapped Python script asks before it is handed to the default program', async () => {
   const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
   const h = harness({ actions: m.actions, resolve: path => ({ exists: true, path, directory: 'E:\\work', kind: 'file' }) });

@@ -31,6 +31,22 @@ test('normalizes Windows prefixes and refuses non-drive or reserved names', () =
   }
 });
 
+test('refuses Windows prefixes whose segments end in a dot or space', () => {
+  // Win32 drops these, and parseLinkTarget rejects such links, so a stored
+  // prefix with one would never match anything.
+  for (const value of ['E:\\work.\\sub', 'E:\\work \\sub', 'E:\\work.', 'E:\\dir. .\\sub']) {
+    const result = normalizeWindowsPrefix(value);
+    assert.equal(typeof result, 'object', value);
+    assert.match(result.error, /点或空格结尾/);
+  }
+  assert.equal(normalizeWindowsPrefix('C:\\'), 'C:\\', 'a bare drive root stays valid');
+  assert.equal(normalizeWindowsPrefix('E:\\work\\sub'), 'E:\\work\\sub\\');
+  assert.equal(normalizeWindowsPrefix('E:\\a.b\\sub'), 'E:\\a.b\\sub\\', 'a dot inside a name is not a trailing dot');
+  const rows = validateMappingRows([{ linux: '/e', windows: 'E:\\work.\\' }]);
+  assert.ok('errors' in rows);
+  assert.match(rows.errors[0].windows, /点或空格结尾/);
+});
+
 test('maps through the longest matching prefix and only on segment boundaries', () => {
   assert.equal(mapLinuxPath('/e/work/a.md', mappings), 'E:\\work\\a.md');
   assert.equal(mapLinuxPath('/e/ai-workspace/shared/x/y.txt', mappings), 'D:\\shared\\x\\y.txt');

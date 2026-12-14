@@ -86,7 +86,7 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
 
 /**
  * Extensions that execute code when the default handler opens them. Kept as a
- * conservative list in three groups so it stays easy to audit:
+ * conservative list in four groups so it stays easy to audit:
  * - Windows programs, scripts and shell commands: exe, bat, cmd, com, cpl,
  *   hta, js, jse, lnk, msc, msi, msp, pif, ps1, psm1, reg, scr, scf, url,
  *   vbe, vbs, wsb, wsf, wsh.
@@ -94,12 +94,17 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
  *   double-click: jar, py, pyw, pyz.
  * - Installers and packages that run when opened: appinstaller, appref-ms,
  *   application (ClickOnce), appx, appxbundle, msix, msixbundle.
+ * - Office documents that may carry VBA macros and run them when opened: docm,
+ *   dotm, xlsm, xltm, xlam, pptm, potm, ppam, sldm, xlsb. Plain doc/docx/xls/
+ *   xlsx/ppt/pptx are deliberately absent: they cannot carry macros and would
+ *   only add a confirmation to everyday documents.
  */
 const EXECUTABLE_EXTENSIONS = new Set([
   ".exe", ".bat", ".cmd", ".com", ".cpl", ".hta", ".js", ".jse", ".lnk", ".msc", ".msi", ".msp",
   ".pif", ".ps1", ".psm1", ".reg", ".scr", ".scf", ".url", ".vbe", ".vbs", ".wsb", ".wsf", ".wsh",
   ".jar", ".py", ".pyw", ".pyz",
   ".appinstaller", ".appref-ms", ".application", ".appx", ".appxbundle", ".msix", ".msixbundle",
+  ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppam", ".sldm", ".xlsb",
 ]);
 
 export function isExecutablePath(path: string): boolean {

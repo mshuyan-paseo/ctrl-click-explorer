@@ -16,11 +16,12 @@
 
 在 Paseo 0.20+ 中无论是 Markdown 链接还是被识别的行内代码文件路径，若本机存在即用系统默认程序打开（Ctrl+点击定位），若本机不存在则普通点击自动交还给 Paseo 处理远程预览与下载。
 
-打开动作由 daemon 侧直接调用 `explorer.exe <路径>`，等同于在资源管理器里双击：已关联类型用默认程序打开，未关联类型由 Windows 弹出"选择打开方式"对话框。可执行文件在打开前会先弹出一次确认，避免误点执行代码。需要确认的类型是一份保守清单，按“用默认程序打开就会执行代码”的语义分为三类，新增类型时按同样标准补充：
+打开动作由 daemon 侧直接调用 `explorer.exe <路径>`，等同于在资源管理器里双击：已关联类型用默认程序打开，未关联类型由 Windows 弹出"选择打开方式"对话框。可执行文件在打开前会先弹出一次确认，避免误点执行代码。需要确认的类型是一份保守清单，按“用默认程序打开就会执行代码”的语义分为四类，新增类型时按同样标准补充：
 
 - Windows 程序、脚本与 shell 命令：`.exe` `.bat` `.cmd` `.com` `.cpl` `.hta` `.js` `.jse` `.lnk` `.msc` `.msi` `.msp` `.pif` `.ps1` `.psm1` `.reg` `.scr` `.scf` `.url` `.vbe` `.vbs` `.wsb` `.wsf` `.wsh`。其中 `.scf` 是可以在资源管理器中执行命令的 Shell Command File，`.wsb` 是 Windows Script Host 的批处理脚本。
 - 安装了对应运行时后双击即运行的解释型脚本：`.jar` `.py` `.pyw` `.pyz`。Python 安装程序通常把 `.py` 等关联到启动器，双击即执行。
 - 打开即运行安装程序的安装包：`.appinstaller` `.appref-ms` `.application` `.appx` `.appxbundle` `.msix` `.msixbundle`。`.appinstaller` 由“应用安装程序”直接安装，`.appref-ms` / `.application` 是 ClickOnce 应用的入口，`.msix` / `.appx` 系列由 Windows 的应用包安装器处理。
+- 可能携带 VBA 宏、打开时即执行宏的 Office 文档：`.docm` `.dotm` `.xlsm` `.xltm` `.xlam` `.pptm` `.potm` `.ppam` `.sldm` `.xlsb`。普通 `.doc` / `.docx` / `.xls` / `.xlsx` / `.ppt` / `.pptx` 不能携带宏，故意不列入，以免日常文档频繁多一次确认。
 
 清单只决定是否需要确认，不影响普通文件（文档、图片、压缩包等）的直接打开。
 

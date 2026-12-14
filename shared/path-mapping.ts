@@ -30,6 +30,14 @@ export function normalizeWindowsPrefix(value: string): string | { error: string 
   if (segments.some((part) => part === "." || part === ".." || WINDOWS_RESERVED.test(part))) {
     return { error: "Windows 路径包含无效的目录名" };
   }
+  // Win32 silently drops a trailing dot or space from every component, so a
+  // prefix saved with one would never match the path `parseLinkTarget` accepts
+  // (local-path.ts rejects such links). Refuse it here instead of storing a
+  // rule that can never hit. A bare drive root such as `C:\` has no segment
+  // and stays valid.
+  if (segments.some((part) => /[. ]$/.test(part))) {
+    return { error: "Windows 目录名不能以点或空格结尾，系统会忽略它们，映射将无法命中" };
+  }
   return `${match[1]!.toUpperCase()}:\\${segments.map((part) => `${part}\\`).join("")}`;
 }
 
