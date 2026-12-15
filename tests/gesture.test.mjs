@@ -4,7 +4,7 @@ import { DEFAULT_MESSAGE_LINK_SELECTOR, installClickExplorer, isExecutablePath }
 
 function harness(options = {}) {
   let handler;
-  const opens = [], requests = [], reveals = [], errors = [], asks = [], replays = [];
+  const opens = [], confirmations = [], requests = [], reveals = [], errors = [], asks = [], replays = [];
   const doc = {
     addEventListener(name, fn, capture) { assert.equal(name, 'click'); assert.equal(capture, true); handler = fn; },
     removeEventListener(name, fn, capture) { assert.equal(handler, fn); assert.equal(capture, true); handler = undefined; },
@@ -25,7 +25,7 @@ function harness(options = {}) {
     ...(options.messageLinkSelector ? { messageLinkSelector: options.messageLinkSelector } : {}),
   };
   const cleanup = installClickExplorer({
-    openPath: async path => { opens.push(path); return options.open?.(path); },
+    openPath: async (path, confirmed) => { opens.push(path); confirmations.push(confirmed === true); return options.open?.(path); },
     resolvePath: async path => {
       requests.push(path);
       if (options.resolve) return options.resolve(path);
@@ -43,7 +43,7 @@ function harness(options = {}) {
     handler?.(event); return event;
   };
   const click = (href, overrides = {}) => clickEl(anchor(href), overrides);
-  return { opens, requests, reveals, errors, asks, replays, click, clickEl, anchor, cleanup, get mounted() { return !!handler; } };
+  return { opens, confirmations, requests, reveals, errors, asks, replays, click, clickEl, anchor, cleanup, get mounted() { return !!handler; } };
 }
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
@@ -514,4 +514,21 @@ test('resolvePath throwing a real local error shows error and does not replay', 
   assert.match(h.errors[0], /无法用系统默认程序打开/);
   assert.match(h.errors[0], /EACCES/);
   h.cleanup();
+});
+
+test('only a confirmed executable open tells the backend it was confirmed', async () => {
+  const h = harness({ confirm: () => true });
+  h.click('C:/work/app.exe'); await settled();
+  h.click('C:/work/report.md'); await settled();
+  assert.deepEqual(h.opens, ['C:\\work\\app.exe', 'C:\\work\\report.md']);
+  assert.deepEqual(h.confirmations, [true, false]);
+  h.cleanup();
+});
+
+test('help files, Excel add-ins, setup scripts and script components need confirmation too', () => {
+  for (const ext of ['chm', 'xll', 'inf', 'sct', 'wsc', 'settingcontent-ms', 'diagcab', 'vb', 'ws', 'gadget', 'msu']) {
+    assert.equal(isExecutablePath(`C:\\tools\\setup.${ext}`), true, ext);
+  }
+  assert.equal(isExecutablePath('C:/tools/setup.exe'), true, 'forward slashes');
+  assert.equal(isExecutablePath('C:\\tools.exe\\notes.txt'), false, 'only the last path component counts');
 });

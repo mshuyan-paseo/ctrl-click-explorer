@@ -49,3 +49,17 @@ test('off Windows nothing is ever handed to the shell', { skip: NON_WINDOWS_ONLY
   await assert.rejects(openLocalPathWithDeps({ path: 'C:\\Windows\\notepad.exe' }, deps), /仅支持 Windows 本地路径/);
   assert.deepEqual(launched, [], 'the refusal happens before any launcher runs');
 });
+
+test('an executable file is opened only with the confirmation flag', { skip: WINDOWS_ONLY }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'paseo-open-'));
+  const exe = join(dir, 'setup.exe');
+  const launched = [];
+  const deps = { launch: async path => { launched.push(path); } };
+  try {
+    await writeFile(exe, 'fixture');
+    await assert.rejects(openLocalPathWithDeps({ path: exe }, deps), /需要先在界面中确认/);
+    assert.deepEqual(launched, []);
+    assert.deepEqual(await openLocalPathWithDeps({ path: exe, confirmed: true }, deps), { path: exe, kind: 'file' });
+    assert.deepEqual(launched, [exe]);
+  } finally { await unlink(exe); await rmdir(dir); }
+});

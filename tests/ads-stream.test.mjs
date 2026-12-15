@@ -147,7 +147,7 @@ test('A3-4.1: openLocalPathWithDeps refuses ADS paths before launching anything'
     await assert.rejects(openLocalPathWithDeps({ path: `${file}:r6stream` }, deps), ADS_ERROR);
     assert.deepEqual(launched, []);
     // Control: the base file still goes through the injected launcher.
-    const result = await openLocalPathWithDeps({ path: file }, deps);
+    const result = await openLocalPathWithDeps({ path: file, confirmed: true }, deps);
     assert.equal(result.kind, 'file');
     assert.equal(launched.length, 1);
     assert.equal(launched[0].path, file);

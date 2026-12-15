@@ -13,7 +13,7 @@ export default function contribute(client: PluginClientContext) {
   const toast = createToastBridge();
   return installClickExplorer({
     getDaemonIdentity: () => localDaemonIdentity(client),
-    openPath: (path) => client.rpc(openLocalPath, { path }),
+    openPath: (path, confirmed) => client.rpc(openLocalPath, confirmed ? { path, confirmed: true } : { path }),
     resolvePath: (path) => client.rpc(resolveLocalPath, { path }),
     watchMappings: (onChange) => {
       const subscription = client.subscribe(pathMappingsWatch, {}, (event) => onChange(event.mappings));

@@ -1,5 +1,6 @@
 import type { DomClickEvent, DomDocument, DomElement } from "./dom.ts";
 import { parseLinkTarget } from "../shared/local-path.ts";
+import { isExecutablePath } from "../shared/executable.ts";
 import type { PathMapping } from "../shared/path-mapping.ts";
 
 export type ResolvedPath =
@@ -20,7 +21,8 @@ export type ClickExplorerActions = {
   /** Only the installation on this desktop machine may intercept local links. */
   getDaemonIdentity?: () => Promise<{ serverId: string }>;
   /** Open the path the way a double click does: through its registered default application. */
-  openPath: (path: string) => Promise<unknown>;
+  /** `confirmed` is true only after the user accepted the executable-file confirmation. */
+  openPath: (path: string, confirmed?: boolean) => Promise<unknown>;
   /** Locate the path in the file manager (Ctrl+click). */
   resolvePath: (path: string) => Promise<ResolvedPath>;
   /** Follow this daemon's Linux-to-Windows path mappings; returns a stop function. */
@@ -84,37 +86,7 @@ function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
-/**
- * Extensions that execute code when the default handler opens them. Kept as a
- * conservative list in four groups so it stays easy to audit:
- * - Windows programs, scripts and shell commands: exe, bat, cmd, com, cpl,
- *   hta, js, jse, lnk, msc, msi, msp, pif, ps1, psm1, reg, scr, scf, url,
- *   vbe, vbs, wsb, wsf, wsh.
- * - Interpreter scripts that an installed runtime registers to run on a
- *   double-click: jar, py, pyw, pyz.
- * - Installers and packages that run when opened: appinstaller, appref-ms,
- *   application (ClickOnce), appx, appxbundle, msix, msixbundle.
- * - Office documents that may carry VBA macros and run them when opened: docm,
- *   dotm, xlsm, xltm, xlam, pptm, potm, ppam, sldm, xlsb. Plain doc/docx/xls/
- *   xlsx/ppt/pptx are deliberately absent: they cannot carry macros and would
- *   only add a confirmation to everyday documents.
- */
-const EXECUTABLE_EXTENSIONS = new Set([
-  ".exe", ".bat", ".cmd", ".com", ".cpl", ".hta", ".js", ".jse", ".lnk", ".msc", ".msi", ".msp",
-  ".pif", ".ps1", ".psm1", ".reg", ".scr", ".scf", ".url", ".vbe", ".vbs", ".wsb", ".wsf", ".wsh",
-  ".jar", ".py", ".pyw", ".pyz",
-  ".appinstaller", ".appref-ms", ".application", ".appx", ".appxbundle", ".msix", ".msixbundle",
-  ".docm", ".dotm", ".xlsm", ".xltm", ".xlam", ".pptm", ".potm", ".ppam", ".sldm", ".xlsb",
-]);
-
-export function isExecutablePath(path: string): boolean {
-  // Win32 silently drops trailing dots and spaces from a path component, so
-  // `setup.exe.` opens `setup.exe`. Strip them before reading the extension,
-  // otherwise the confirmation guard would never see the executable.
-  const name = path.slice(path.lastIndexOf("\\") + 1).replace(/[. ]+$/, "");
-  const dot = name.lastIndexOf(".");
-  return dot > 0 && EXECUTABLE_EXTENSIONS.has(name.slice(dot).toLowerCase());
-}
+export { isExecutablePath } from "../shared/executable.ts";
 
 /** A link inside the rendered message area is content from a conversation, not app navigation. */
 export function isMessageLink(anchor: DomElement, selector: string = DEFAULT_MESSAGE_LINK_SELECTOR): boolean {
@@ -247,9 +219,10 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     }
     // The confirmation is not a backend RPC: a user may need more than the RPC
     // timeout to read it, and timing it out would discard a valid "yes".
-    if (isExecutablePath(resolved.path) && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
+    const executable = isExecutablePath(resolved.path);
+    if (executable && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
     if (!isLive(operation)) return;
-    await timed(actions.openPath(resolved.path));
+    await timed(actions.openPath(resolved.path, executable));
   };
 
   const click = (event: DomClickEvent) => {

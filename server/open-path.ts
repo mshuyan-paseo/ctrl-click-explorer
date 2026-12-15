@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { win32 } from "node:path";
 import { inspectLocalPath } from "./local-path.ts";
+import { isExecutablePath } from "../shared/executable.ts";
 
 const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.windir ?? "C:\\Windows";
 const RUNDLL32 = win32.join(SYSTEM_ROOT, "System32", "rundll32.exe");
@@ -49,14 +50,19 @@ async function launchWithShell(path: string, kind: "file" | "directory"): Promis
 }
 
 /** Same work as openLocalPath with the launcher injected, so tests stay hermetic. */
-export async function openLocalPathWithDeps({ path }: { path: string }, deps: OpenDeps) {
+export async function openLocalPathWithDeps({ path, confirmed }: { path: string; confirmed?: boolean }, deps: OpenDeps) {
   // Reuse the resolve checks so missing or unreadable paths fail before we shell out.
   const resolved = await inspectLocalPath({ path });
+  // The client asks the user before opening a code-executing file; enforce that here too, so a
+  // direct RPC caller cannot launch one without the confirmation.
+  if (resolved.kind === "file" && confirmed !== true && (isExecutablePath(resolved.path) || isExecutablePath(path))) {
+    throw new Error(`打开可执行文件需要先在界面中确认：${resolved.path}`);
+  }
   await deps.launch(resolved.path, resolved.kind);
   return { path: resolved.path, kind: resolved.kind };
 }
 
 /** RPC handler: open the path the way a double click in Explorer would. */
-export async function openLocalPath({ path }: { path: string }) {
-  return openLocalPathWithDeps({ path }, { launch: launchWithShell });
+export async function openLocalPath(input: { path: string; confirmed?: boolean }) {
+  return openLocalPathWithDeps(input, { launch: launchWithShell });
 }

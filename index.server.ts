@@ -34,8 +34,8 @@ export default function contribute(server: PluginServerContext) {
   return () => {};
 }
 
-function traceErrors<T>(label: string, run: (input: { path: string }) => Promise<T>) {
-  return async (input: { path: string }) => {
+function traceErrors<I extends { path: string }, T>(label: string, run: (input: I) => Promise<T>) {
+  return async (input: I) => {
     try {
       return await run(input);
     } catch (error) {
