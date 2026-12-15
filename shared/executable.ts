@@ -13,9 +13,14 @@
  *   sct/wsc (script components), settingcontent-ms, diagcab (troubleshooter
  *   packages), vb/ws (script hosts), gadget, msu (update packages).
  * - Office documents that may carry VBA macros and run them when opened: docm,
- *   dotm, xlsm, xltm, xlam, pptm, potm, ppam, sldm, xlsb. Plain doc/docx/xls/
- *   xlsx/ppt/pptx are deliberately absent: they cannot carry macros and would
- *   only add a confirmation to everyday documents.
+ *   dotm, xlsm, xltm, xlam, pptm, potm, ppam, sldm, xlsb. Modern OOXML
+ *   docx/xlsx/pptx cannot carry macros (the macro-enabled variants are the
+ *   separate *m formats above) and are deliberately absent. Legacy binary
+ *   doc/xls/ppt — and their dot/xlt/pot templates and xla/ppa add-ins — CAN
+ *   technically carry VBA, but by explicit user decision they are absent too:
+ *   confirming every everyday legacy document would constantly interrupt the
+ *   workflow, so their macro risk is intentionally left to the Office Trust
+ *   Center policy instead of a plugin confirmation.
  */
 export const EXECUTABLE_EXTENSIONS = new Set([
   ".exe", ".bat", ".cmd", ".com", ".cpl", ".hta", ".js", ".jse", ".lnk", ".msc", ".msi", ".msp",

@@ -490,8 +490,14 @@ test('macro-enabled Office documents ask before they are handed to the default p
     assert.equal(isExecutablePath(`C:\\docs\\budget.${ext}`), true, ext);
     assert.equal(isExecutablePath(`C:\\docs/BUDGET.${ext.toUpperCase()}`), true, `${ext} (case)`);
   }
-  for (const path of ['C:\\docs\\report.docx', 'C:\\docs\\budget.xlsx', 'C:\\docs\\slides.pptx', 'C:\\docs\\old.doc', 'C:\\docs\\old.xls', 'C:\\docs\\old.ppt']) {
+  for (const path of ['C:\\docs\\report.docx', 'C:\\docs\\budget.xlsx', 'C:\\docs\\slides.pptx']) {
     assert.equal(isExecutablePath(path), false, `${path} cannot carry macros and must open directly`);
+  }
+  // Legacy binary formats CAN carry VBA; opening them directly is an explicit
+  // user decision (Office Trust Center owns their macro policy), not a claim
+  // that they cannot carry macros.
+  for (const path of ['C:\\docs\\old.doc', 'C:\\docs\\old.xls', 'C:\\docs\\old.ppt', 'C:\\docs\\old.dot', 'C:\\docs\\old.xlt', 'C:\\docs\\old.pot', 'C:\\docs\\addin.xla', 'C:\\docs\\addin.ppa']) {
+    assert.equal(isExecutablePath(path), false, `${path} is a legacy binary Office format intentionally opened directly without plugin confirmation`);
   }
   assert.equal(isExecutablePath('C:\\docs\\report.docx.exe'), true, 'the last extension still decides');
 });
