@@ -63,3 +63,26 @@ test('an executable file is opened only with the confirmation flag', { skip: WIN
     assert.deepEqual(launched, [exe]);
   } finally { await unlink(exe); await rmdir(dir); }
 });
+
+// ---- D-CCE-02: the server mirror rejects unconfirmed stemless executable dotfiles too ----
+
+test('a stemless executable dotfile is opened only with the confirmation flag', { skip: WINDOWS_ONLY }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'paseo-open-'));
+  const launched = [];
+  const deps = { launch: async path => { launched.push(path); } };
+  try {
+    for (const name of ['.bat', '.ps1']) {
+      const dotfile = join(dir, name);
+      await writeFile(dotfile, 'fixture');
+      await assert.rejects(openLocalPathWithDeps({ path: dotfile }, deps), /需要先在界面中确认/);
+      assert.deepEqual(await openLocalPathWithDeps({ path: dotfile, confirmed: true }, deps), { path: dotfile, kind: 'file' });
+      await unlink(dotfile);
+    }
+    // A non-listed dotfile opens without confirmation on both sides of the contract.
+    const gitignore = join(dir, '.gitignore');
+    await writeFile(gitignore, 'fixture');
+    assert.deepEqual(await openLocalPathWithDeps({ path: gitignore }, deps), { path: gitignore, kind: 'file' });
+    await unlink(gitignore);
+    assert.deepEqual(launched, [join(dir, '.bat'), join(dir, '.ps1'), gitignore]);
+  } finally { await rmdir(dir, { recursive: true }); }
+});

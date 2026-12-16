@@ -91,6 +91,29 @@ test('ignores websites, relative paths, network shares and executable URL scheme
   }
 });
 
+// ---- D-CCE-01: file:// with a non-empty authority is a network share, never a POSIX path ----
+
+test('file://server/x stays null even when a mapping coincides with the authority', () => {
+  const mappings = [{ linux: '/server/', windows: 'E:\\server\\' }];
+  for (const href of ['file://server/x', 'file://server/share/file.ts', 'FILE://SERVER/x', 'file://localhost/e/x']) {
+    assert.equal(parseLinkTarget(href, mappings), null, href);
+    assert.equal(parseLinkTarget(href, []), null, `${href} (no mappings)`);
+  }
+});
+
+test('drive-letter and empty-authority file URLs keep working after the authority guard', () => {
+  // Drive forms are handled by FILE_URL_PREFIX before the authority check.
+  assert.equal(parseLocalPath('file://E:/work/a.ts'), 'E:\\work\\a.ts');
+  assert.equal(parseLocalPath('file:///E:/work/a.ts'), 'E:\\work\\a.ts');
+  assert.equal(parseLocalPath('file:/E:/work/a.ts'), 'E:\\work\\a.ts');
+  // Empty-authority POSIX forms still map through the configured prefixes.
+  const mappings = [{ linux: '/e/', windows: 'E:\\' }];
+  assert.equal(parseLocalPath('file:///e/work/a.ts', mappings), 'E:\\work\\a.ts');
+  assert.equal(parseLocalPath('file:/e/work/a.ts', mappings), 'E:\\work\\a.ts');
+  // Empty authority is a real POSIX path: /server/x maps normally, unlike file://server/x.
+  assert.equal(parseLocalPath('file:///server/x', [{ linux: '/server/', windows: 'E:\\server\\' }]), 'E:\\server\\x');
+});
+
 test('rejects path components Win32 would silently rewrite (trailing dots or spaces)', () => {
   for (const href of [
     'C:/work/setup.exe.',

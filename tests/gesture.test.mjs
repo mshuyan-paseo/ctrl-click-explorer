@@ -327,6 +327,31 @@ test('only code-executing extensions require confirmation', () => {
   }
 });
 
+// ---- D-CCE-02: stemless executable dotfiles trigger the same confirmation ----
+
+test('stemless executable dotfiles are executables; non-listed dotfiles are not', () => {
+  for (const path of ['E:\\evil\\.bat', 'E:\\evil\\.exe', 'E:\\evil\\.ps1', 'E:\\evil\\.cmd', 'E:/evil/.vbs', 'E:\\evil\\.BAT']) {
+    assert.equal(isExecutablePath(path), true, path);
+  }
+  for (const path of ['E:\\evil\\.gitignore', 'E:\\evil\\.env', 'E:\\evil\\.md', 'E:\\evil\\.']) {
+    assert.equal(isExecutablePath(path), false, path);
+  }
+});
+
+test('a stemless executable dotfile asks before opening and carries the confirmed flag', async () => {
+  const h = harness({ confirm: () => true });
+  h.click('E:/evil/.bat'); await settled();
+  assert.equal(h.asks.length, 1, 'the anti-misclick confirmation fires for .bat');
+  assert.deepEqual(h.opens, ['E:\\evil\\.bat']);
+  assert.deepEqual(h.confirmations, [true]);
+  h.cleanup();
+  const declined = harness({ confirm: () => false });
+  declined.click('E:/evil/.ps1'); await settled();
+  assert.equal(declined.asks.length, 1);
+  assert.deepEqual(declined.opens, [], 'a declined confirmation never opens the dotfile');
+  declined.cleanup();
+});
+
 test('trailing dots and spaces never hide an executable extension', () => {
   // Win32 drops these before opening, so the guard must see setup.exe in all
   // of them; otherwise `setup.exe.` would launch without confirmation.

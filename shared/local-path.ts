@@ -109,7 +109,14 @@ export function parseLinkTarget(href: string, mappings: readonly PathMapping[] =
   // Trim first: a link carrying trailing whitespace looks identical but never stats.
   let path = href.trim();
   if (!path || CONTROL.test(path)) return null;
-  path = path.replace(FILE_URL_PREFIX, "").replace(POSIX_FILE_URL_PREFIX, "");
+  path = path.replace(FILE_URL_PREFIX, "");
+  // D-CCE-01: `file://server/share` carries a non-empty authority — a network share that must
+  // stay with Paseo. Reject it before the POSIX strip, whose `\/{0,2}` backtracking would
+  // otherwise eat one slash and misread it as `/server/share` (then map it to a local path).
+  // Drive forms (`file://E:/...`) were already stripped by FILE_URL_PREFIX above;
+  // `file:///abs` and `file:/abs` have an empty authority and stay valid POSIX candidates.
+  if (/^file:\/\/[^/]/i.test(path)) return null;
+  path = path.replace(POSIX_FILE_URL_PREFIX, "");
   path = stripInlineLines(path);
   const withoutHash = stripHashLines(path);
   if (withoutHash === null) return null;

@@ -37,5 +37,9 @@ export function isExecutablePath(path: string): boolean {
   // otherwise the confirmation guard would never see the executable.
   const name = path.slice(Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/")) + 1).replace(/[. ]+$/, "");
   const dot = name.lastIndexOf(".");
-  return dot > 0 && EXECUTABLE_EXTENSIONS.has(name.slice(dot).toLowerCase());
+  // D-CCE-02: `dot >= 0` also catches stemless dotfiles like `.bat` / `.exe` / `.ps1`:
+  // Win32 PathFindExtension returns `.bat` for them and ShellExecute runs them by extension,
+  // so they must trigger the same anti-misclick confirmation. Non-listed dotfiles
+  // (`.gitignore`, `.env`) still fail the extension lookup below.
+  return dot >= 0 && EXECUTABLE_EXTENSIONS.has(name.slice(dot).toLowerCase());
 }
