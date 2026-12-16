@@ -53,8 +53,9 @@ async function launchWithShell(path: string, kind: "file" | "directory"): Promis
 export async function openLocalPathWithDeps({ path, confirmed }: { path: string; confirmed?: boolean }, deps: OpenDeps) {
   // Reuse the resolve checks so missing or unreadable paths fail before we shell out.
   const resolved = await inspectLocalPath({ path });
-  // The client asks the user before opening a code-executing file; enforce that here too, so a
-  // direct RPC caller cannot launch one without the confirmation.
+  // The client asks the user before opening a code-executing file; this check mirrors that UI
+  // contract on the RPC boundary (the flag must be present). `confirmed` is a client-side
+  // anti-misclick marker, not an authentication boundary: a direct RPC caller can set it itself.
   if (resolved.kind === "file" && confirmed !== true && (isExecutablePath(resolved.path) || isExecutablePath(path))) {
     throw new Error(`打开可执行文件需要先在界面中确认：${resolved.path}`);
   }

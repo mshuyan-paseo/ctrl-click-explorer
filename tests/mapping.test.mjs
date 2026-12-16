@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseLinkTarget, parseLocalPath } from '../shared/local-path.ts';
+import { parseLinkTarget } from '../shared/local-path.ts';
 import {
   DEFAULT_PATH_MAPPINGS,
   mapLinuxPath,
@@ -9,6 +9,9 @@ import {
   pathMappingSettings,
   validateMappingRows,
 } from '../shared/path-mapping.ts';
+
+// Test-only adapter over the production entry (parseLocalPath is no longer exported).
+const parseLocalPath = (href, mappings = []) => parseLinkTarget(href, mappings)?.path ?? null;
 
 const mappings = [
   { linux: '/e/', windows: 'E:\\' },

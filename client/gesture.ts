@@ -1,6 +1,7 @@
 import type { DomClickEvent, DomDocument, DomElement } from "./dom.ts";
 import { parseLinkTarget } from "../shared/local-path.ts";
 import { isExecutablePath } from "../shared/executable.ts";
+import type { DesktopDiagnostic } from "../shared/diagnostic.ts";
 import type { PathMapping } from "../shared/path-mapping.ts";
 
 export type ResolvedPath =
@@ -21,14 +22,26 @@ export type ClickExplorerActions = {
   /** Only the installation on this desktop machine may intercept local links. */
   getDaemonIdentity?: () => Promise<{ serverId: string }>;
   /** Open the path the way a double click does: through its registered default application. */
-  /** `confirmed` is true only after the user accepted the executable-file confirmation. */
+  /**
+   * `confirmed` is true only after the user accepted the executable-file
+   * confirmation in the UI: a client-side anti-misclick marker carried on the
+   * RPC, not a server-side authentication boundary.
+   */
   openPath: (path: string, confirmed?: boolean) => Promise<unknown>;
   /** Locate the path in the file manager (Ctrl+click). */
   resolvePath: (path: string) => Promise<ResolvedPath>;
   /** Follow this daemon's Linux-to-Windows path mappings; returns a stop function. */
   watchMappings?: (onChange: (mappings: PathMapping[]) => void) => () => void;
-  /** Register UI that only makes sense on the desktop's own daemon; returns a cleanup. */
+  /** Register local UI (toast bridge) that only makes sense on the desktop's own daemon; returns a cleanup. */
   registerLocalUi?: () => () => void;
+  /**
+   * Register the settings screen on its own: it stays reachable when the local
+   * desktop bridge failed, so Linux path mappings can still be viewed and
+   * adjusted. Never registered for a remote host's (`mismatch`) installation.
+   */
+  registerSettingsScreen?: () => () => void;
+  /** Forward a structural desktop-bridge degradation report to the host log; best-effort. */
+  reportDiagnostic?: (report: DesktopDiagnostic) => void;
 };
 
 /** What the gesture needs from its host; the web layer supplies it from the DOM. */
@@ -101,7 +114,16 @@ export type IdentityOptions = {
   sleep: (ms: number) => Promise<void>;
   /** Stops retrying; a lookup that settles afterwards is ignored. */
   isCancelled: () => boolean;
+  /**
+   * Called once when the bounded lookups give up, classifying which side never
+   * yielded an id: the desktop bridge (`desktop_daemon_status` failed, timed
+   * out or always blank) or the installation's daemon identity lookup.
+   */
+  onQueryFailed?: (reason: IdentityFailureReason) => void;
 };
+
+/** Which side of the identity confirmation never produced a usable id. */
+export type IdentityFailureReason = "desktop-bridge-failed" | "daemon-identity-failed";
 
 function serverIdOf(value: unknown): string | null {
   const id = value && typeof value === "object" && "serverId" in value ? value.serverId : null;
@@ -129,22 +151,34 @@ export type IdentityConfirmation = "match" | "mismatch" | "query-failed";
  * never yielded both ids within the bounded attempts.
  */
 export async function confirmLocalIdentity(options: IdentityOptions): Promise<IdentityConfirmation> {
-  for (let attempt = 0; ; attempt += 1) {
+  let nativeEverKnown = false;
+  let installationEverKnown = false;
+  // Each side settles on its own so a failure of one never hides a success of
+  // the other; a hanging or failing lookup is indistinguishable from "not
+  // ready yet" and simply yields no id for this attempt.
+  const settle = async (work: () => Promise<unknown>): Promise<unknown> => {
     try {
-      const [native, installation] = await withTimeout(
-        Promise.all([options.invoke("desktop_daemon_status"), options.getDaemonIdentity()]),
-        options.timeoutMs,
-        "identity lookup timed out",
-      );
-      if (options.isCancelled()) return "query-failed";
-      const localId = serverIdOf(native);
-      const installationId = serverIdOf(installation);
-      if (localId && installationId) return localId === installationId ? "match" : "mismatch";
+      return await withTimeout(work(), options.timeoutMs, "identity lookup timed out");
     } catch {
-      // A hanging or failing lookup is indistinguishable from "not ready yet".
+      return undefined;
     }
+  };
+  for (let attempt = 0; ; attempt += 1) {
+    const [native, installation] = await Promise.all([
+      settle(() => options.invoke("desktop_daemon_status")),
+      settle(() => options.getDaemonIdentity()),
+    ]);
+    if (options.isCancelled()) return "query-failed";
+    const localId = serverIdOf(native);
+    const installationId = serverIdOf(installation);
+    if (localId) nativeEverKnown = true;
+    if (installationId) installationEverKnown = true;
+    if (localId && installationId) return localId === installationId ? "match" : "mismatch";
     if (options.isCancelled()) return "query-failed";
     if (attempt >= options.retryDelaysMs.length) {
+      // The bridge takes precedence: without a usable desktop answer nothing
+      // can be confirmed, even if the identity lookup also failed.
+      options.onQueryFailed?.(nativeEverKnown ? "daemon-identity-failed" : "desktop-bridge-failed");
       return "query-failed";
     }
     await options.sleep(options.retryDelaysMs[attempt]!);
@@ -167,6 +201,14 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const stops: (() => void)[] = [];
   const timeoutMs = surface.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
   const messageLinkSelector = surface.messageLinkSelector ?? DEFAULT_MESSAGE_LINK_SELECTOR;
+  const warn = surface.warn ?? ((message: string) => console.warn(message));
+  /** One report per reason per installation: retries and remounts never spam the host log. */
+  const reportedReasons = new Set<DesktopDiagnostic["reason"]>();
+  const report = (diagnostic: DesktopDiagnostic) => {
+    if (reportedReasons.has(diagnostic.reason)) return;
+    reportedReasons.add(diagnostic.reason);
+    actions.reportDiagnostic?.(diagnostic);
+  };
   const timeoutMessage = () => `操作超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`;
   /** One backend RPC is bounded; a human confirmation is deliberately not. */
   const timed = <T>(work: Promise<T>): Promise<T> => withTimeout(work, timeoutMs, timeoutMessage());
@@ -268,12 +310,23 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     listening = true;
     if (actions.watchMappings) stops.push(actions.watchMappings((next) => { mappings = next; }));
     if (actions.registerLocalUi) stops.push(actions.registerLocalUi());
+    if (actions.registerSettingsScreen) stops.push(actions.registerSettingsScreen());
+  };
+  /** Settings-only registration for a failed LOCAL bridge; never for a remote `mismatch`. */
+  const registerSettingsOnly = () => {
+    if (!active) return;
+    if (actions.registerSettingsScreen) stops.push(actions.registerSettingsScreen());
   };
   if (actions.getDaemonIdentity) {
     // Every connected daemon can contribute this plugin. A renderer-global click
     // listener must belong to the desktop's daemon, never whichever host loads first.
-    if (desktop.invoke) {
-      const warn = surface.warn ?? ((message: string) => console.warn(message));
+    if (!desktop.invoke) {
+      // A win32 desktop bridge without invoke can never confirm the local
+      // identity. Keep the settings screen so Linux mappings stay adjustable.
+      warn("[ctrl-click-explorer] 未能确认本机宿主身份（桌面桥缺少 invoke 能力），已放弃接管本地文件链接；Linux 路径映射设置页仍可用，重新加载插件可重试。");
+      report({ reason: "bridge-invoke-missing", missingFields: ["invoke"], detail: "win32 desktop bridge exposes no invoke; local identity cannot be confirmed" });
+      registerSettingsOnly();
+    } else {
       void confirmLocalIdentity({
         invoke: desktop.invoke,
         getDaemonIdentity: actions.getDaemonIdentity,
@@ -281,17 +334,36 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         retryDelaysMs: surface.identityRetryDelaysMs ?? DEFAULT_IDENTITY_RETRY_DELAYS_MS,
         sleep: surface.sleep ?? defaultSleep,
         isCancelled: () => !active,
+        onQueryFailed: (failure) => {
+          if (!active) return;
+          if (failure === "desktop-bridge-failed") {
+            // The local bridge failed, timed out or always answered blank: the
+            // user keeps the settings page for Linux path mappings.
+            warn("[ctrl-click-explorer] 未能确认本机宿主身份（桌面桥查询失败、超时或始终为空），已放弃接管本地文件链接；Linux 路径映射设置页仍可用，重新加载插件可重试。");
+            report({ reason: "desktop-bridge-failed", detail: "desktop_daemon_status failed, timed out or never returned a server id within the bounded retries" });
+            registerSettingsOnly();
+          } else {
+            warn("[ctrl-click-explorer] 未能确认本机宿主身份，已放弃接管本地文件链接；重新加载插件可重试。");
+            report({ reason: "daemon-identity-failed", detail: "daemon identity lookup failed or timed out within the bounded retries" });
+          }
+        },
       }).then((confirmation) => {
         if (confirmation === "match") {
           mount();
+          // Plain left-click open works through the daemon RPC regardless; only
+          // Ctrl+click reveal needs the editor capabilities. Report their absence once.
+          const missingFields: string[] = [];
+          if (typeof desktop.editor?.listTargets !== "function") missingFields.push("editor.listTargets");
+          if (typeof desktop.editor?.openTarget !== "function") missingFields.push("editor.openTarget");
+          if (missingFields.length > 0) {
+            report({ reason: "bridge-editor-missing", missingFields, detail: "desktop bridge lacks file-manager capabilities; Ctrl+click reveal is unavailable, plain open still works" });
+          }
           return;
         }
         // A mismatch is the normal case for a remote host's installation:
-        // keep native link handling silently. Only a failed lookup is worth
-        // a warning, so a silent plugin can be told apart from a missing one.
-        if (confirmation === "query-failed" && active) {
-          warn("[ctrl-click-explorer] 未能确认本机宿主身份，已放弃接管本地文件链接；重新加载插件可重试。");
-        }
+        // keep native link handling silently — no listener, no settings screen,
+        // no warning, no diagnostic. A failed lookup was already handled by
+        // onQueryFailed above.
       });
     }
   } else {

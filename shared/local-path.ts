@@ -126,7 +126,3 @@ export function parseLinkTarget(href: string, mappings: readonly PathMapping[] =
   if (!mapped || hasStreamSuffix(mapped) || hasTrailingDotOrSpaceSegment(mapped)) return null;
   return { path: mapped, linuxPath: normalized };
 }
-
-export function parseLocalPath(href: string, mappings: readonly PathMapping[] = []): string | null {
-  return parseLinkTarget(href, mappings)?.path ?? null;
-}

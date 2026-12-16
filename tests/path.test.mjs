@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseLocalPath } from '../shared/local-path.ts';
+import { parseLinkTarget } from '../shared/local-path.ts';
+
+// Test-only adapter over the production entry: these assertions only care
+// about the Windows path a link yields (parseLocalPath is no longer exported).
+const parseLocalPath = (href, mappings = []) => parseLinkTarget(href, mappings)?.path ?? null;
 
 test('recognizes Windows directory links with spaces and Chinese characters', () => {
   assert.equal(parseLocalPath('C:/Users/alice/.paseo/plugins'), 'C:\\Users\\alice\\.paseo\\plugins');

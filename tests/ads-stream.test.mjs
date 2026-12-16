@@ -3,10 +3,13 @@ import { test } from 'node:test';
 import { mkdtemp, writeFile, unlink, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { parseLinkTarget, parseLocalPath } from '../shared/local-path.ts';
+import { parseLinkTarget } from '../shared/local-path.ts';
 import { inspectLocalPath, probeLocalPath } from '../server/local-path.ts';
 import { openLocalPathWithDeps } from '../server/open-path.ts';
 import { isExecutablePath } from '../client/gesture.ts';
+
+// Test-only adapter over the production entry (parseLocalPath is no longer exported).
+const parseLocalPath = (href, mappings = []) => parseLinkTarget(href, mappings)?.path ?? null;
 
 // A3-4.1 (deep-audit-r6 group3 §4.1): an NTFS alternate-data-stream suffix
 // (`::$DATA`, `::$INDEX_ALLOCATION`, any `:stream`) used to survive parsing and
