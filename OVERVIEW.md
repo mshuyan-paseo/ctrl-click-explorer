@@ -31,6 +31,15 @@
 
 需要 Paseo 0.21.5 或更高版本的 Windows 桌面端（清单要求 `>=0.21.5`；SDK 对齐 `0.22.0`）。插件使用桌面桥接接口（`window.paseoDesktop`）确认本机宿主身份并调用文件管理器，通过 Paseo 的公开接口 `client.paseo.hosts.list()` 判断插件实例所属的宿主，Paseo 大版本升级后应重新核对。身份确认在 daemon 启动初期可能拿不到完整的标识：每次尝试最多等待 10 秒，一轮内按 1 秒、2 秒、5 秒的间隔重试；两端标识都拿到后结论即为最终——相同才接管，不同说明本实例属于远程主机，这是多主机下的正常情况，不再重试、不输出警告、不注册设置页、不上报诊断，完全静默。失败的一轮不是永久放弃：插件区分三种情况——① 桌面桥有应答但本机 daemon 尚无可用的标识（`daemon-not-ready`，典型于应用先于受管 daemon 就绪的启动窗口）：只在渲染进程控制台写一条 debug，并经 `desktop.diagnostic` 向主机插件日志（`paseo plugin logs ctrl-click-explorer`）上报一次信息级诊断（服务端写 stdout，不计为错误），不注册设置页、不停用接管，等 daemon 就绪后自动重新确认并接管；② 桌面桥始终无应答（查询失败/超时，`desktop-bridge-failed`）或 ③ 桥有标识但安装宿主身份查询始终不成功（`daemon-identity-failed`）：按 5 秒、15 秒、30 秒的递增间隔（封顶 60 秒）持续重新确认，连续 3 轮失败才输出一条警告并按实例上报一次带发生地的结构化诊断（安装宿主、桌面主机名/桌面守护标识/状态、应用实例标识；仅结构标识，不含任何路径或凭据），为可能属于本机的桥故障保留「Linux 路径映射」设置页，并继续后台重试——桥恢复后自动接管，设置页不会重复注册。桌面桥缺少 `invoke` 能力（`bridge-invoke-missing`）时保留设置页并上报一次，与之前一致。确认成功但桌面桥缺少文件管理器能力（`editor.listTargets` / `editor.openTarget`）时，普通左键打开不受影响，Ctrl+点击定位不可用，插件上报一次 `bridge-editor-missing` 诊断。浏览器和手机端不启用此手势。在设置中禁用此插件即可撤销。
 
+## Unreleased
+
+- Dispatch 65-E (C1/C2/C6): synced check-docs / check-log-sanitize gates and the precise check-requirements skip-detection; configured paseoGates.sanitizers; added the missing v0.5.1 version note below (C1 drift fix).
+
+## v0.5.1 变化
+
+- 派单 51-D：G4-02 现时态 SDK 叙述对齐 `0.22.0`；G4-05 服务端日志限长脱敏（`sanitizeLogLine`）。
+- 派单 53 门禁同步：check-requirements 门禁、精确 ASAR pickle 读取、脱敏 local-daemon-connection。
+
 ## v0.5.0 变化
 
 - 启动窗口不再永久停用点击接管（26B 第 2 项）：身份确认区分「守护进程尚未就绪」（桌面桥有应答但无标识）与「桌面桥真失败」（桥始终无应答）；前者仅 debug/info 级，等就绪后自动重新确认并接管。失败轮按 5/15/30 秒递增间隔（封顶 60 秒）持续重确认，不再 4 次尝试后永久放弃。
