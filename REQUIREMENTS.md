@@ -1,0 +1,114 @@
+# 点击用默认程序打开 — 原始需求档案
+
+- 插件 ID：`ctrl-click-explorer`
+- 最后更新：`2026-12-20`
+- 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
+
+## 需求条目
+
+### REQ-01：Windows 桌面端点击本地路径链接用默认程序打开
+- 状态：`active`
+- 来源：历史提交与文档还原（待用户核对）—— `OVERVIEW.md` 首段、`client/gesture.ts`、`server/open-path.ts`。
+- 原始需求：用户在与本机桌面同机的 Windows 宿主上，直接点击回复里的本地路径链接即用系统默认程序打开（等同双击），目录链接打开目录；浏览器/手机端与非 Windows 不接管。
+- 验收场景与真实宿主契约：
+  1. 真实左键单击带盘符/file:/// 链接经 daemon `explorer.exe`/`rundll32` 打开；右键、合成点击、修饰键不接管。
+  2. 一个链接打开中再次点击同链接视为双击忽略，点击其他链接交还 Paseo。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/gesture.test.mjs` :: `a plain click opens the file through its default application`
+  - `tests/gesture.test.mjs` :: `a repeat click on the link still opening is swallowed as a double click`
+
+### REQ-02：Ctrl+点击在文件管理器中定位
+- 状态：`active`
+- 来源：历史提交与文档还原（待用户核对）—— OVERVIEW、`client/gesture.ts` reveal、桌面桥 editor.listTargets/openTarget。
+- 原始需求：用户按住 Ctrl 点击本地路径链接时在文件管理器中定位并选中该文件，而非打开。
+- 验收场景与真实宿主契约：
+  1. Ctrl+点击经桌面桥 file-manager 目标定位；缺少文件管理器能力时普通打开仍可用并上报一次诊断。
+  2. 本机不存在时 Ctrl+点击提示不存在，普通点击交还 Paseo。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/gesture.test.mjs` :: `Ctrl+click still reveals the file in the file manager`
+  - `tests/gesture.test.mjs` :: `Ctrl+click on a missing local file shows error and does not replay`
+
+### REQ-03：可执行文件打开前防误点确认
+- 状态：`active`
+- 来源：历史提交与文档还原（待用户核对）—— OVERVIEW「可执行文件确认」、`shared/executable.ts`、`server/open-path.ts` 确认镜像。
+- 原始需求：用户点击会执行代码的文件（exe/脚本/宏文档等保守清单）时先弹一次确认，取消绝不启动；服务端镜像强制携带确认契约。
+- 验收场景与真实宿主契约：
+  1. 清单内扩展名（含无主名 dotfile、尾随点空格剥离后）触发确认；取消不打开。
+  2. 服务端对未携带 confirmed 的可执行打开拒绝；ADS 流后缀/尾随点空格段在解析与服务端双层拒绝。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/gesture.test.mjs` :: `executables ask first and a cancel never launches anything`
+  - `tests/open.test.mjs` :: `an executable file is opened only with the confirmation flag`
+  - `tests/ads-stream.test.mjs` :: `parseLinkTarget rejects every ADS stream suffix after the drive prefix`
+
+### REQ-04：Linux 路径按设置映射且仅作用于消息区
+- 状态：`active`
+- 来源：历史提交与文档还原（待用户核对）—— OVERVIEW「Linux 路径映射」、`shared/path-mapping.ts`、`shared/local-path.ts`。
+- 原始需求：用户查看 Linux 主机会话时，回复里的 Linux 绝对路径按最长前缀映射换算成本机 Windows 路径再打开；站内路由不被误判，未映射路径交还 Paseo。
+- 验收场景与真实宿主契约：
+  1. 最长前缀匹配且仅在段边界命中；映射仅作用于带 data-message-id 的消息区链接。
+  2. 设置无效/未到达时不拦截 Linux 链接；网络共享 file://server 不被误读为 POSIX。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/mapping.test.mjs` :: `maps through the longest matching prefix and only on segment boundaries`
+  - `tests/gesture.test.mjs` :: `a site-relative link outside the message area is never treated as a mapped Linux path`
+  - `tests/path.test.mjs` :: `file://server/x stays null even when a mapping coincides with the authority`
+
+### REQ-05：多主机下仅本机守护身份接管并持续重确认
+- 状态：`active`
+- 来源：历史提交与文档还原（待用户核对）—— OVERVIEW「身份确认/27B」、`client/gesture.ts` confirmLocalIdentity、`client/identity.ts`。
+- 原始需求：用户连接多个主机时，只有桌面本机守护的插件实例接管本地链接；远程实例静默不接管；启动窗口 daemon 未就绪不永久放弃，就绪后自动接管。
+- 验收场景与真实宿主契约：
+  1. 身份经 client.paseo.hosts.list().self 与桌面桥 desktop_daemon_status 双确认；mismatch 完全静默。
+  2. daemon-not-ready 仅 debug/info 级并持续重确认；持续桥失败保留设置页并恢复后接管，设置页不重复注册。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/host-scope.test.mjs` :: `remote installation loaded first cannot handle desktop-local links`
+  - `tests/host-scope.test.mjs` :: `a responsive bridge with a blank id is daemon-not-ready`
+  - `tests/host-scope.test.mjs` :: `a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery`
+
+### REQ-06：多分屏下提示不失声
+- 状态：`active`
+- 来源：历史提交与文档还原（待用户核对）—— OVERVIEW v0.4.5、`client/toast.tsx` 活跃实例集合。
+- 原始需求：用户在多个 Agent 分屏间打开/关闭时，错误提示经 Paseo 通知条显示，关闭一个分屏不让其余分屏失声。
+- 验收场景与真实宿主契约：
+  1. 每个挂载的 ToastBridge 按唯一 token 跟踪，关闭仅移除自身实例。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/ui-structure/toast-bridge.test.ts` :: `a closed split pane never silences the remaining toast bridge`
+
+### REQ-07：服务端错误日志单行限长脱敏
+- 状态：`active`
+- 来源：用户原始指令（2026-12-20 派单 51-D G4-05，依据 r1-audit-G4.md）。
+- 原始需求：用户/维护者查看插件日志时，RPC 失败与映射读取告警应为单行、长度受限、保留诊断前缀，且不含 Bearer/api_key/token/URL 密码等凭据明文。
+- 验收场景与真实宿主契约：
+  1. 超长 input.path（10000 字符）与含凭据模式的错误经 traceErrors 输出单行 <=800 字符、保留 `[rpc] ... fail` 前缀、零凭据明文。
+  2. pathMappingsWatch 失败告警与桌面桥诊断日志同样经统一脱敏。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/log-sanitize.test.mjs` :: `sanitizeLogLine redacts Bearer`
+  - `tests/log-sanitize.test.mjs` :: `traceErrors logs a single bounded redacted line`
+
+### REQ-08：文档现时态 SDK 版本与代码一致
+- 状态：`active`
+- 来源：用户原始指令（2026-12-20 派单 51-D G4-02，依据 r1-audit-G4.md）。
+- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.22.0），历史 changelog 原文保留。
+- 验收场景与真实宿主契约：
+  1. OVERVIEW 首段与 INSTALL 的 SDK 叙述为 0.22.0；v0.5.0 历史条目不改。
+- 验证级别：`manual-only`
+- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-20 人工核对 OVERVIEW.md:32 / INSTALL.md:27 与 package.json devDependency 一致，v0.5.0 历史条目保留）。
+- 无法自动化的具体原因：文档现时态叙述与历史条目的区分属语义核对，确定性脚本门禁（check-requirements）校验结构而非文档措辞。
+
+## 非目标与显式取舍
+
+- 仅 Windows 桌面本机守护接管；浏览器/手机端/非 Windows 不启用（OVERVIEW 明示）。
+- 旧式二进制 Office（.doc/.xls/.ppt 等）不入可执行确认清单，宏风险交由 Office 信任中心（用户决策，OVERVIEW v0.4.9）。
+- `confirmed` 为客户端防误点契约，非服务端鉴权边界（源码与 OVERVIEW 明示）。
+- 本次 51-D 仅推 dev，不发版、不改版本号、不动 main、不打 tag、不安装/重载插件或重启 Paseo。
+
+## 需求变更记录
+
+- `2026-12-20`：派单 51-D 根治 r1-audit-G4 两项 —— REQ-07（G4-05 新增 `server/log-sanitize.ts` 统一单行限长脱敏，应用于 traceErrors/pathMappingsWatch/桌面桥诊断日志，新增 `tests/log-sanitize.test.mjs`）；REQ-08（G4-02 OVERVIEW.md:32 与 INSTALL.md:27 现时态 SDK 叙述对齐 0.22.0，保留 v0.5.0 历史条目）。同步建立本需求档案（Dimension 0）。
+- `2026-12-20`：首次建立 REQUIREMENTS.md，依据 OVERVIEW.md 与 r1-audit-G4.md 忠实还原 REQ-01–06 原始需求并绑定既有通过测试（历史还原条目显式标注待用户核对）。

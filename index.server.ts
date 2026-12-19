@@ -5,6 +5,7 @@ import { desktopDiagnosticRpc } from "./shared/diagnostic.ts";
 import { probeLocalPath } from "./server/local-path.ts";
 import { openLocalPath as openPathWithDefaultApp } from "./server/open-path.ts";
 import { pathMappingSettings, pathMappingsWatch, type PathMapping } from "./shared/path-mapping.ts";
+import { sanitizeLogLine } from "./server/log-sanitize.ts";
 
 export default function contribute(server: PluginServerContext) {
   server.handle(resolveLocalPath, traceErrors("resolve", probeLocalPath));
@@ -26,7 +27,7 @@ export default function contribute(server: PluginServerContext) {
       report.desktopStatus ? `桌面状态=${report.desktopStatus}` : null,
       report.appInstanceId ? `应用实例=${report.appInstanceId}` : null,
     ].filter(Boolean).join("，");
-    const line = `[ctrl-click-explorer] 桌面桥诊断（${report.reason}）${missing}${where ? `〔${where}〕` : ""}：${report.detail}`;
+    const line = sanitizeLogLine(`[ctrl-click-explorer] 桌面桥诊断（${report.reason}）${missing}${where ? `〔${where}〕` : ""}：${report.detail}`);
     if (report.reason === "daemon-not-ready") console.log(line);
     else console.warn(line);
     return { ok: true as const };
@@ -51,7 +52,7 @@ export default function contribute(server: PluginServerContext) {
     // first wins and the other is suppressed.
     void mappingSettings.read().then((state) => {
       if (!changed && !context.signal.aborted) return context.push({ mappings: currentMappings(state) });
-    }).catch((error: Error) => console.warn(`[path-mappings] read/push fail :: ${error.message}`));
+    }).catch((error: Error) => console.warn(sanitizeLogLine(`[path-mappings] read/push fail :: ${error.message}`)));
     return stop;
   });
   return () => {};
@@ -62,7 +63,7 @@ function traceErrors<I extends { path: string }, T>(label: string, run: (input: 
     try {
       return await run(input);
     } catch (error) {
-      console.warn(`[rpc] ${label} fail ${input.path} :: ${(error as Error).message}`);
+      console.warn(sanitizeLogLine(`[rpc] ${label} fail ${input.path} :: ${(error as Error).message}`));
       throw error;
     }
   };
