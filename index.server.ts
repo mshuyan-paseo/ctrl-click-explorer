@@ -12,9 +12,23 @@ export default function contribute(server: PluginServerContext) {
   // Renderer-side console output never reaches `paseo plugin logs`; the client
   // forwards desktop-bridge degradations here. Reports are structural only
   // (reason codes + missing capability names), never paths or credentials.
+  // 27B: reports carry where they happened (installation host, desktop
+  // machine/daemon, app instance) because the reporting installation's host may
+  // differ from the desktop machine where the failure occurred (26B §2).
+  // `daemon-not-ready` is the normal startup window: informational stdout, not
+  // an error; the client keeps re-confirming instead of giving up.
   server.handle(desktopDiagnosticRpc, async (report) => {
     const missing = report.missingFields?.length ? `（缺失能力：${report.missingFields.join("、")}）` : "";
-    console.warn(`[ctrl-click-explorer] 桌面桥诊断（${report.reason}）${missing}：${report.detail}`);
+    const where = [
+      report.installationHostId ? `安装宿主=${report.installationHostId}` : null,
+      report.desktopHostname ? `桌面主机=${report.desktopHostname}` : null,
+      report.desktopServerId ? `桌面守护=${report.desktopServerId}` : null,
+      report.desktopStatus ? `桌面状态=${report.desktopStatus}` : null,
+      report.appInstanceId ? `应用实例=${report.appInstanceId}` : null,
+    ].filter(Boolean).join("，");
+    const line = `[ctrl-click-explorer] 桌面桥诊断（${report.reason}）${missing}${where ? `〔${where}〕` : ""}：${report.detail}`;
+    if (report.reason === "daemon-not-ready") console.log(line);
+    else console.warn(line);
     return { ok: true as const };
   });
 

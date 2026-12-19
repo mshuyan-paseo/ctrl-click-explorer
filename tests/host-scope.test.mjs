@@ -1,23 +1,27 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {DEFAULT_IDENTITY_RETRY_DELAYS_MS,DEFAULT_IDENTITY_TIMEOUT_MS,confirmLocalIdentity,installClickExplorer} from '../client/gesture.ts';
+import {DEFAULT_IDENTITY_RETRY_DELAYS_MS,DEFAULT_IDENTITY_ROUND_DELAYS_MS,DEFAULT_IDENTITY_TIMEOUT_MS,IDENTITY_ROUND_DELAY_CAP_MS,PERSISTENT_REPORT_ROUNDS,confirmLocalIdentity,installClickExplorer} from '../client/gesture.ts';
 import contribute from '../index.server.ts';
 import {localDaemonIdentity} from '../client/identity.ts';
 const settled=()=>new Promise(r=>setImmediate(r));
 function fixture(desktopId='desktop-local',options={}){
-  const listeners=[];const opens=[];const errors=[];const warns=[];const sleeps=[];const diagnostics=[];const registrations=[];let statusCalls=0;
+  const listeners=[];const opens=[];const errors=[];const warns=[];const debugs=[];const sleeps=[];const diagnostics=[];const registrations=[];let statusCalls=0;
   const document={addEventListener(_n,h){listeners.push(h);},removeEventListener(_n,h){const i=listeners.indexOf(h);if(i>=0)listeners.splice(i,1);}};
   const surface={document,desktop:{platform:'win32',invoke:async command=>{assert.equal(command,'desktop_daemon_status');statusCalls++;return options.status?options.status():{serverId:desktopId};}},showError:e=>errors.push(e),confirm:async()=>true,
     ...(options.identityTimeoutMs===undefined?{}:{identityTimeoutMs:options.identityTimeoutMs}),
     // Tests never wait for real retry delays unless a test asks for them.
-    identityRetryDelaysMs:options.identityRetryDelaysMs??[],sleep:async ms=>{sleeps.push(ms);},warn:m=>warns.push(m)};
+    identityRetryDelaysMs:options.identityRetryDelaysMs??[],sleep:async ms=>{sleeps.push(ms);},warn:m=>warns.push(m),
+    debug:m=>debugs.push(m),
+    identityRoundDelaysMs:options.identityRoundDelaysMs??[0,0,0],
+    ...(options.persistentReportRounds===undefined?{}:{persistentReportRounds:options.persistentReportRounds})};
   const install=(id,identity=async()=>({serverId:id}))=>installClickExplorer({getDaemonIdentity:identity,openPath:async path=>opens.push({id,path}),resolvePath:async path=>({exists:true,path,directory:'C:\\work',kind:'file'}),
     watchMappings:()=>{registrations.push(`watch:${id}`);return()=>registrations.push(`unwatch:${id}`);},
     registerLocalUi:()=>{registrations.push(`ui:${id}`);return()=>registrations.push(`unui:${id}`);},
     registerSettingsScreen:()=>{registrations.push(`settings:${id}`);return()=>registrations.push(`unsettings:${id}`);},
+    ...(options.appInstanceId===undefined?{}:{appInstanceId:options.appInstanceId}),
     reportDiagnostic:r=>diagnostics.push(r)},surface);
   const click=()=>{const e={isTrusted:true,button:0,ctrlKey:false,altKey:false,metaKey:false,shiftKey:false,target:{closest:()=>({getAttribute:()=> 'E:/workspace/demo-app/code/frontend/ai-framework/docs/demo-guide.html'})},preventDefault(){},stopImmediatePropagation(){this.stopped=true;}};for(const h of [...listeners]){h(e);if(e.stopped)break;}};
-  return {listeners,opens,errors,warns,sleeps,diagnostics,registrations,surface,install,click,get statusCalls(){return statusCalls;}};
+  return {listeners,opens,errors,warns,debugs,sleeps,diagnostics,registrations,surface,install,click,get statusCalls(){return statusCalls;}};
 }
 test('remote installation loaded first cannot handle desktop-local links',async()=>{const f=fixture();const remote=f.install('remote-host');const local=f.install('desktop-local');await settled();f.click();await settled();assert.deepEqual(f.opens.map(x=>x.id),['desktop-local']);assert.equal(f.listeners.length,1);remote();local();});
 test('a missing native identity bridge never falls back to a remote launcher',async()=>{const f=fixture();delete f.surface.desktop.invoke;const dispose=f.install('remote-host');await settled();f.click();await settled();assert.equal(f.listeners.length,0);assert.equal(f.opens.length,0);dispose();});
@@ -55,12 +59,18 @@ test('the daemon identity comes from client.paseo.hosts.list().self and no serve
 });
 
 // ---------------------------------------------------------------------------
-// Identity confirmation: bounded timeout and bounded retries
+// Identity confirmation: bounded timeout and bounded retries per round
 // ---------------------------------------------------------------------------
 
 test('identity confirmation defaults to a 10s timeout and the same delays as the sidebar resolver',()=>{
   assert.equal(DEFAULT_IDENTITY_TIMEOUT_MS,10_000);
   assert.deepEqual(DEFAULT_IDENTITY_RETRY_DELAYS_MS,[1000,2000,5000]);
+});
+
+test('27B: re-confirmation rounds escalate with a cap and a persistent-failure threshold',()=>{
+  assert.deepEqual(DEFAULT_IDENTITY_ROUND_DELAYS_MS,[5000,15000,30000]);
+  assert.equal(IDENTITY_ROUND_DELAY_CAP_MS,60_000);
+  assert.equal(PERSISTENT_REPORT_ROUNDS,3);
 });
 
 test('a daemon that is still starting is retried until both ids are known and matching',async()=>{
@@ -77,27 +87,118 @@ test('a daemon that is still starting is retried until both ids are known and ma
   dispose();
 });
 
-test('a lookup that never answers times out, retries a bounded number of times and then gives up with a warning',async()=>{
-  const f=fixture('desktop-local',{status:()=>new Promise(()=>{}),identityTimeoutMs:20,identityRetryDelaysMs:[0,0]});
+// 27B (26B §2): a failed round is never a permanent give-up. The startup window
+// (app before its managed daemon) must not disable the click takeover forever.
+
+test('a never-answering bridge stays in bounded rounds and is only reported as persistent after the threshold',async()=>{
+  const f=fixture('desktop-local',{status:()=>new Promise(()=>{}),identityTimeoutMs:20,identityRetryDelaysMs:[0,0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:3});
   const dispose=f.install('desktop-local',()=>new Promise(()=>{}));
-  await new Promise(r=>setTimeout(r,150));
+  await new Promise(r=>setTimeout(r,500));
   assert.equal(f.listeners.length,0);
-  assert.equal(f.statusCalls,3,'one first attempt plus one per retry delay');
-  assert.deepEqual(f.sleeps,[0,0]);
-  assert.equal(f.warns.length,1);
+  assert.ok(f.statusCalls>=9,'at least three bounded rounds of three attempts');
+  assert.equal(f.warns.length,1,'one persistent-failure warning, not one per round');
   assert.match(f.warns[0],/未能确认本机宿主身份/);
+  assert.equal(f.diagnostics.length,1);
+  assert.equal(f.diagnostics[0].reason,'desktop-bridge-failed');
+  assert.deepEqual(f.registrations,['settings:desktop-local'],'settings kept for a possibly-local persistent bridge failure');
   f.click();await settled();
   assert.equal(f.opens.length,0,'links stay with Paseo instead of being launched remotely');
   dispose();
 });
 
-test('a blank identity is retried and finally gives up instead of staying pending forever',async()=>{
-  const f=fixture('');
-  f.surface.identityRetryDelaysMs=[0];
-  const dispose=f.install('');await settled();await settled();await settled();
+test('a transient bridge failure recovers: re-confirmation mounts the takeover without a permanent disable',async()=>{
+  let calls=0;
+  const f=fixture('desktop-local',{status:()=>{calls+=1;if(calls<=6)throw new Error('bridge busy during startup');return {serverId:'desktop-local'};},
+    identityTimeoutMs:20,identityRetryDelaysMs:[0,0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:3});
+  const dispose=f.install('desktop-local');
+  await new Promise(r=>setTimeout(r,400));
+  assert.equal(f.listeners.length,1,'the takeover mounts once the bridge recovers');
+  assert.deepEqual(f.warns,[],'two failed rounds below the threshold never warn');
+  assert.deepEqual(f.diagnostics.map(d=>d.reason),['bridge-editor-missing'],'no bridge-failed error was reported');
+  f.click();await settled();
+  assert.deepEqual(f.opens.map(x=>x.id),['desktop-local']);
+  dispose();
+});
+
+test('a responsive bridge with a blank id is daemon-not-ready: informational, no error, mounts when the daemon is ready',async()=>{
+  let calls=0;
+  const f=fixture('desktop-local',{status:()=>{calls+=1;return calls<4?{serverId:'',status:'stopped',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
+    identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],appInstanceId:'app-instance-1'});
+  const dispose=f.install('desktop-local');
+  await new Promise(r=>setTimeout(r,300));
+  assert.equal(f.listeners.length,1,'mounted after the daemon became ready');
+  assert.deepEqual(f.warns,[],'the startup window is never an error');
+  const notReady=f.diagnostics.filter(d=>d.reason==='daemon-not-ready');
+  assert.equal(notReady.length,1,'one informational report per installation');
+  assert.equal(notReady[0].desktopStatus,'stopped');
+  assert.equal(notReady[0].desktopHostname,'DESKTOP-BOX');
+  assert.equal(notReady[0].installationHostId,'desktop-local');
+  assert.equal(notReady[0].appInstanceId,'app-instance-1');
+  assert.deepEqual(f.registrations,['watch:desktop-local','ui:desktop-local','settings:desktop-local'],'no settings-only registration while unconfirmed');
+  dispose();
+});
+
+test('daemon-not-ready never escalates to an error or settings-only, however many rounds pass',async()=>{
+  const f=fixture('desktop-local',{status:()=>({serverId:'',status:'stopped'}),identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:2});
+  const dispose=f.install('desktop-local');
+  await new Promise(r=>setTimeout(r,200));
   assert.equal(f.listeners.length,0);
-  assert.equal(f.statusCalls,2);
+  assert.deepEqual(f.warns,[],'a stopped daemon is normal, not a failure');
+  assert.deepEqual(f.diagnostics.map(d=>d.reason),['daemon-not-ready']);
+  assert.deepEqual(f.registrations,[],'no settings screen for a possibly-remote installation while unconfirmed');
+  assert.ok(f.debugs.length>0,'waiting is visible at debug level');
+  dispose();
+  const callsAfterDispose=f.statusCalls;
+  await new Promise(r=>setTimeout(r,80));
+  assert.equal(f.statusCalls,callsAfterDispose,'dispose stops the re-confirmation loop');
+});
+
+test('a remote installation failing during the startup window stays debug-level and ends silent on mismatch',async()=>{
+  let calls=0;
+  const f=fixture('desktop-local',{status:()=>{calls+=1;return calls<3?{serverId:'',status:'stopped',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
+    identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0]});
+  const dispose=f.install('remote-host');
+  await new Promise(r=>setTimeout(r,300));
+  assert.equal(f.listeners.length,0,'a remote installation never mounts');
+  assert.deepEqual(f.warns,[],'no error for the startup window of a remote installation');
+  assert.deepEqual(f.diagnostics.map(d=>d.reason),['daemon-not-ready'],'only the informational startup report, nothing after mismatch');
+  assert.deepEqual(f.registrations,[],'no settings screen for a remote installation');
+  dispose();
+});
+
+test('a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery',async()=>{
+  let broken=true;
+  const f=fixture('desktop-local',{status:()=>{if(broken)throw new Error('bridge gone');return {serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
+    identityTimeoutMs:20,identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:2,appInstanceId:'app-instance-2'});
+  const dispose=f.install('desktop-local');
+  await new Promise(r=>setTimeout(r,250));
   assert.equal(f.warns.length,1);
+  assert.equal(f.diagnostics.length,1);
+  assert.equal(f.diagnostics[0].reason,'desktop-bridge-failed');
+  assert.equal(f.diagnostics[0].installationHostId,'desktop-local','the report says which installation host it lands on');
+  assert.equal(f.diagnostics[0].appInstanceId,'app-instance-2','the report says which app instance observed it');
+  assert.ok(!/[A-Za-z]:[\\/]/.test(f.diagnostics[0].detail),'the report carries no path');
+  assert.deepEqual(f.registrations,['settings:desktop-local']);
+  broken=false;
+  await new Promise(r=>setTimeout(r,250));
+  assert.equal(f.listeners.length,1,'recovery mounts the takeover even after the persistent report');
+  assert.deepEqual(f.registrations,['settings:desktop-local','watch:desktop-local','ui:desktop-local'],'settings is never registered twice');
+  dispose();
+});
+
+test('a persistent daemon-identity-failed warns and reports with desktop context, without settings or listener',async()=>{
+  const f=fixture('desktop-local',{status:()=>({serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'}),
+    identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:2});
+  const dispose=f.install('desktop-local',async()=>{throw new Error('host_offline');});
+  await new Promise(r=>setTimeout(r,250));
+  assert.equal(f.listeners.length,0);
+  assert.deepEqual(f.registrations,[]);
+  assert.equal(f.warns.length,1);
+  assert.match(f.warns[0],/未能确认本机宿主身份/);
+  assert.equal(f.diagnostics.length,1);
+  assert.equal(f.diagnostics[0].reason,'daemon-identity-failed');
+  assert.equal(f.diagnostics[0].desktopServerId,'desktop-local');
+  assert.equal(f.diagnostics[0].desktopHostname,'DESKTOP-BOX');
   dispose();
 });
 
@@ -124,6 +225,29 @@ test('confirmLocalIdentity reports match, mismatch and query failure as distinct
   let calls=0;
   const blank=await confirmLocalIdentity({...base,retryDelaysMs:[0],invoke:async()=>({serverId:++calls<2?'':'desktop-local'}),getDaemonIdentity:async()=>({serverId:'desktop-local'})});
   assert.equal(blank,'match','the retry eventually sees both ids');
+});
+
+test('27B: confirmLocalIdentity classifies the failure and reports where it happened',async()=>{
+  const base={timeoutMs:50,retryDelaysMs:[],sleep:async()=>{},isCancelled:()=>false};
+  const seen=[];
+  const onQueryFailed=(reason,context)=>seen.push({reason,context});
+  // Bridge never answered -> desktop-bridge-failed; installation id is carried.
+  await confirmLocalIdentity({...base,onQueryFailed,invoke:async()=>{throw new Error('ipc gone');},getDaemonIdentity:async()=>({serverId:'remote-host'})});
+  assert.equal(seen[0].reason,'desktop-bridge-failed');
+  assert.equal(seen[0].context.desktopResponsive,false);
+  assert.equal(seen[0].context.installationHostId,'remote-host');
+  // Bridge answered with no id -> daemon-not-ready with the desktop status/hostname.
+  await confirmLocalIdentity({...base,onQueryFailed,invoke:async()=>({serverId:'',status:'stopped',hostname:'DESKTOP-BOX'}),getDaemonIdentity:async()=>({serverId:'desktop-local'})});
+  assert.equal(seen[1].reason,'daemon-not-ready');
+  assert.equal(seen[1].context.desktopResponsive,true);
+  assert.equal(seen[1].context.desktopStatus,'stopped');
+  assert.equal(seen[1].context.desktopHostname,'DESKTOP-BOX');
+  assert.equal(seen[1].context.installationHostId,'desktop-local');
+  // Bridge answered with an id but the installation side never did -> daemon-identity-failed.
+  await confirmLocalIdentity({...base,onQueryFailed,invoke:async()=>({serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'}),getDaemonIdentity:async()=>{throw new Error('host_offline');}});
+  assert.equal(seen[2].reason,'daemon-identity-failed');
+  assert.equal(seen[2].context.desktopServerId,'desktop-local');
+  assert.equal(seen[2].context.desktopHostname,'DESKTOP-BOX');
 });
 
 test('cleanup during the retries stops the loop and nothing is mounted or warned later',async()=>{
@@ -155,36 +279,6 @@ test('bridge-invoke-missing: warn + one structural report + settings screen kept
   assert.ok(!/[A-Za-z]:[\\/]/.test(f.diagnostics[0].detail),'the report carries no path');
   dispose();
   assert.deepEqual(f.registrations.slice(1),['unsettings:desktop-local']);
-});
-
-test('desktop-bridge-failed: a rejecting, blank or hanging bridge keeps the settings screen and reports once',async()=>{
-  for(const status of [()=>{throw new Error('bridge gone');},()=>({serverId:''}),()=>new Promise(()=>{})]){
-    const f=fixture('desktop-local',{status,identityTimeoutMs:20,identityRetryDelaysMs:[0,0]});
-    const dispose=f.install('desktop-local');
-    await new Promise(r=>setTimeout(r,150));
-    assert.equal(f.listeners.length,0);
-    assert.deepEqual(f.registrations,['settings:desktop-local']);
-    assert.equal(f.warns.length,1);
-    assert.match(f.warns[0],/未能确认本机宿主身份/);
-    assert.equal(f.diagnostics.length,1,'one report per installation');
-    assert.equal(f.diagnostics[0].reason,'desktop-bridge-failed');
-    assert.ok(!/[A-Za-z]:[\\/]/.test(f.diagnostics[0].detail),'the report carries no path');
-    dispose();
-    assert.deepEqual(f.registrations.slice(1),['unsettings:desktop-local']);
-  }
-});
-
-test('daemon-identity-failed: warn + best-effort report, no settings screen and no listener',async()=>{
-  const f=fixture();
-  const dispose=f.install('desktop-local',async()=>{throw new Error('host_offline');});
-  await settled();await settled();
-  assert.equal(f.listeners.length,0);
-  assert.deepEqual(f.registrations,[]);
-  assert.equal(f.warns.length,1);
-  assert.match(f.warns[0],/未能确认本机宿主身份/);
-  assert.equal(f.diagnostics.length,1);
-  assert.equal(f.diagnostics[0].reason,'daemon-identity-failed');
-  dispose();
 });
 
 test('match: full local UI + settings mount; missing editor capabilities report once and plain open still works',async()=>{
@@ -233,4 +327,27 @@ test('the desktop diagnostic handler writes one sanitized Chinese warning to the
   assert.match(warnings[0],/bridge-editor-missing/);
   assert.match(warnings[0],/editor\.listTargets/);
   assert.ok(!warnings[0].includes('\n'),'one log line per report');
+});
+
+test('27B: the diagnostic handler logs where it happened and keeps daemon-not-ready at info level',async()=>{
+  const warnings=[];const logs=[];
+  const originalWarn=console.warn;const originalLog=console.log;
+  console.warn=m=>warnings.push(m);console.log=m=>logs.push(m);
+  let handler;
+  try{
+    const server=contribute({handle(contract,h){if(contract.name==='desktop.diagnostic')handler=h;},registerSettings(){return {read:async()=>({status:'ready',values:{mappings:[]}}),subscribe(){return ()=>{};}};}});
+    await handler({reason:'desktop-bridge-failed',detail:'persistent failure',installationHostId:'srv_remote',desktopHostname:'DESKTOP-BOX',desktopServerId:'srv_local',desktopStatus:'running',appInstanceId:'app-1'});
+    await handler({reason:'daemon-not-ready',detail:'desktop daemon not ready (stopped); waiting',desktopHostname:'DESKTOP-BOX',desktopStatus:'stopped',appInstanceId:'app-1'});
+    server();
+  }finally{console.warn=originalWarn;console.log=originalLog;}
+  assert.equal(warnings.length,1,'only the real failure is an error');
+  assert.match(warnings[0],/安装宿主=srv_remote/);
+  assert.match(warnings[0],/桌面主机=DESKTOP-BOX/);
+  assert.match(warnings[0],/桌面守护=srv_local/);
+  assert.match(warnings[0],/应用实例=app-1/);
+  assert.ok(!warnings[0].includes('\n'),'one log line per report');
+  assert.equal(logs.length,1,'daemon-not-ready is informational stdout, not stderr');
+  assert.match(logs[0],/daemon-not-ready/);
+  assert.match(logs[0],/桌面状态=stopped/);
+  assert.ok(!logs[0].includes('\n'),'one log line per report');
 });

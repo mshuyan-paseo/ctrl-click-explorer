@@ -12,10 +12,14 @@ import { PathMappingSettings } from "./client/settings.tsx";
 export default function contribute(client: PluginClientContext) {
   const web = webSurface();
   const toast = createToastBridge();
+  // Identifies this app-side bundle instance (one contribute per host installation
+  // per app load) so diagnostic reports say WHERE the failure happened (27B).
+  const appInstanceId = `cce-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return installClickExplorer({
     getDaemonIdentity: () => localDaemonIdentity(client),
     openPath: (path, confirmed) => client.rpc(openLocalPath, confirmed ? { path, confirmed: true } : { path }),
     resolvePath: (path) => client.rpc(resolveLocalPath, { path }),
+    appInstanceId,
     watchMappings: (onChange) => {
       const subscription = client.subscribe(pathMappingsWatch, {}, (event) => onChange(event.mappings));
       // Until mappings arrive (or if the host refuses), Linux links stay with Paseo.

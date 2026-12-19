@@ -40,6 +40,8 @@ export type ClickExplorerActions = {
    * adjusted. Never registered for a remote host's (`mismatch`) installation.
    */
   registerSettingsScreen?: () => () => void;
+  /** Identifies the app-side bundle instance (per contribute) for diagnostic reports. */
+  appInstanceId?: string;
   /** Forward a structural desktop-bridge degradation report to the host log; best-effort. */
   reportDiagnostic?: (report: DesktopDiagnostic) => void;
 };
@@ -68,6 +70,12 @@ export type Surface = {
    * happen to start with a mapped prefix are never mistaken for local files.
    */
   messageLinkSelector?: string;
+  /** Delays between re-confirmation rounds after a failed round; last entry repeats, capped. */
+  identityRoundDelaysMs?: readonly number[];
+  /** Consecutive bridge/identity failure rounds before the persistent-failure report. */
+  persistentReportRounds?: number;
+  /** Debug-level sink for transient waiting states; defaults to console.debug. */
+  debug?: (message: string) => void;
 };
 
 /** Upper bound for one click's resolve/open/reveal round trip. */
@@ -77,6 +85,16 @@ export const DEFAULT_ACTION_TIMEOUT_MS = 10_000;
 export const DEFAULT_IDENTITY_TIMEOUT_MS = 10_000;
 /** Increasing delays before the identity retries; one first attempt plus one per entry. */
 export const DEFAULT_IDENTITY_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 5000];
+/**
+ * 27B (26B §2): a failed confirmation round is never final. The daemon may simply
+ * not be ready yet (app started before its managed daemon), so the client keeps
+ * re-confirming with these escalating delays instead of permanently disabling the
+ * click takeover. The last entry repeats, capped at IDENTITY_ROUND_DELAY_CAP_MS.
+ */
+export const DEFAULT_IDENTITY_ROUND_DELAYS_MS: readonly number[] = [5000, 15000, 30000];
+export const IDENTITY_ROUND_DELAY_CAP_MS = 60_000;
+/** Consecutive bridge/identity failure rounds before reporting a persistent failure. */
+export const PERSISTENT_REPORT_ROUNDS = 3;
 
 /**
  * Paseo marks every rendered chat row container with `data-message-id` (all
@@ -115,19 +133,41 @@ export type IdentityOptions = {
   /** Stops retrying; a lookup that settles afterwards is ignored. */
   isCancelled: () => boolean;
   /**
-   * Called once when the bounded lookups give up, classifying which side never
-   * yielded an id: the desktop bridge (`desktop_daemon_status` failed, timed
-   * out or always blank) or the installation's daemon identity lookup.
+   * Called once when a bounded round ends without both ids, classifying why:
+   * the bridge never answered (`desktop-bridge-failed`), the bridge answered but
+   * the local daemon has no id yet (`daemon-not-ready`, the startup window), or
+   * the installation's own daemon identity lookup never answered
+   * (`daemon-identity-failed`). The context carries where the failure happened.
    */
-  onQueryFailed?: (reason: IdentityFailureReason) => void;
+  onQueryFailed?: (reason: IdentityFailureReason, context: IdentityFailureContext) => void;
 };
 
 /** Which side of the identity confirmation never produced a usable id. */
-export type IdentityFailureReason = "desktop-bridge-failed" | "daemon-identity-failed";
+export type IdentityFailureReason = "desktop-bridge-failed" | "daemon-not-ready" | "daemon-identity-failed";
+
+/** Structural facts about the failed round: where it happened and what was last seen. */
+export type IdentityFailureContext = {
+  /** True when desktop_daemon_status ever resolved (even with a blank id). */
+  desktopResponsive: boolean;
+  /** Last `status` field the bridge reported (stopped / errored / running / …). */
+  desktopStatus?: string;
+  /** Last `hostname` field the bridge reported: the desktop machine of the failure. */
+  desktopHostname?: string;
+  /** The desktop daemon's serverId, once known. */
+  desktopServerId?: string;
+  /** The installation's own daemon serverId, once known. */
+  installationHostId?: string;
+};
 
 function serverIdOf(value: unknown): string | null {
   const id = value && typeof value === "object" && "serverId" in value ? value.serverId : null;
   return typeof id === "string" && id.trim() ? id.trim() : null;
+}
+
+function stringFieldOf(value: unknown, key: string): string | undefined {
+  if (!value || typeof value !== "object" || !(key in value)) return undefined;
+  const field = (value as Record<string, unknown>)[key];
+  return typeof field === "string" && field.trim() ? field.trim() : undefined;
 }
 
 /**
@@ -153,6 +193,10 @@ export type IdentityConfirmation = "match" | "mismatch" | "query-failed";
 export async function confirmLocalIdentity(options: IdentityOptions): Promise<IdentityConfirmation> {
   let nativeEverKnown = false;
   let installationEverKnown = false;
+  let desktopEverResponded = false;
+  let lastDesktopPayload: unknown;
+  let lastNativeId: string | null = null;
+  let lastInstallationId: string | null = null;
   // Each side settles on its own so a failure of one never hides a success of
   // the other; a hanging or failing lookup is indistinguishable from "not
   // ready yet" and simply yields no id for this attempt.
@@ -169,16 +213,31 @@ export async function confirmLocalIdentity(options: IdentityOptions): Promise<Id
       settle(() => options.getDaemonIdentity()),
     ]);
     if (options.isCancelled()) return "query-failed";
+    if (native !== undefined) { desktopEverResponded = true; lastDesktopPayload = native; }
     const localId = serverIdOf(native);
     const installationId = serverIdOf(installation);
-    if (localId) nativeEverKnown = true;
-    if (installationId) installationEverKnown = true;
+    if (localId) { nativeEverKnown = true; lastNativeId = localId; }
+    if (installationId) { installationEverKnown = true; lastInstallationId = installationId; }
     if (localId && installationId) return localId === installationId ? "match" : "mismatch";
     if (options.isCancelled()) return "query-failed";
     if (attempt >= options.retryDelaysMs.length) {
       // The bridge takes precedence: without a usable desktop answer nothing
-      // can be confirmed, even if the identity lookup also failed.
-      options.onQueryFailed?.(nativeEverKnown ? "daemon-identity-failed" : "desktop-bridge-failed");
+      // can be confirmed, even if the identity lookup also failed. A bridge
+      // that ANSWERED with no id means the local daemon is not ready yet
+      // (stopped / starting / errored) — distinct from a bridge that never
+      // answered at all (27B, 26B §2).
+      const reason: IdentityFailureReason = !desktopEverResponded
+        ? "desktop-bridge-failed"
+        : !nativeEverKnown
+          ? "daemon-not-ready"
+          : "daemon-identity-failed";
+      options.onQueryFailed?.(reason, {
+        desktopResponsive: desktopEverResponded,
+        ...(stringFieldOf(lastDesktopPayload, "status") ? { desktopStatus: stringFieldOf(lastDesktopPayload, "status") } : {}),
+        ...(stringFieldOf(lastDesktopPayload, "hostname") ? { desktopHostname: stringFieldOf(lastDesktopPayload, "hostname") } : {}),
+        ...(lastNativeId ? { desktopServerId: lastNativeId } : {}),
+        ...(lastInstallationId ? { installationHostId: lastInstallationId } : {}),
+      });
       return "query-failed";
     }
     await options.sleep(options.retryDelaysMs[attempt]!);
@@ -202,13 +261,31 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const timeoutMs = surface.timeoutMs ?? DEFAULT_ACTION_TIMEOUT_MS;
   const messageLinkSelector = surface.messageLinkSelector ?? DEFAULT_MESSAGE_LINK_SELECTOR;
   const warn = surface.warn ?? ((message: string) => console.warn(message));
+  const debug = surface.debug ?? ((message: string) => console.debug(message));
+  const roundDelays = surface.identityRoundDelaysMs ?? DEFAULT_IDENTITY_ROUND_DELAYS_MS;
+  const persistentReportRounds = surface.persistentReportRounds ?? PERSISTENT_REPORT_ROUNDS;
+  let roundTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Consecutive bridge/identity failure rounds (daemon-not-ready never counts). */
+  let persistentFailures = 0;
+  /** Settings screen already registered by a persistent-failure or invoke-missing path. */
+  let settingsOnlyRegistered = false;
   /** One report per reason per installation: retries and remounts never spam the host log. */
   const reportedReasons = new Set<DesktopDiagnostic["reason"]>();
   const report = (diagnostic: DesktopDiagnostic) => {
     if (reportedReasons.has(diagnostic.reason)) return;
     reportedReasons.add(diagnostic.reason);
-    actions.reportDiagnostic?.(diagnostic);
+    actions.reportDiagnostic?.({
+      ...diagnostic,
+      ...(actions.appInstanceId ? { appInstanceId: actions.appInstanceId } : {}),
+    });
   };
+  /** Where the failure happened: installation host + desktop machine/daemon (27B). */
+  const contextFields = (ctx: IdentityFailureContext) => ({
+    ...(ctx.installationHostId ? { installationHostId: ctx.installationHostId } : {}),
+    ...(ctx.desktopServerId ? { desktopServerId: ctx.desktopServerId } : {}),
+    ...(ctx.desktopHostname ? { desktopHostname: ctx.desktopHostname } : {}),
+    ...(ctx.desktopStatus ? { desktopStatus: ctx.desktopStatus } : {}),
+  });
   const timeoutMessage = () => `操作超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`;
   /** One backend RPC is bounded; a human confirmation is deliberately not. */
   const timed = <T>(work: Promise<T>): Promise<T> => withTimeout(work, timeoutMs, timeoutMessage());
@@ -310,13 +387,100 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     listening = true;
     if (actions.watchMappings) stops.push(actions.watchMappings((next) => { mappings = next; }));
     if (actions.registerLocalUi) stops.push(actions.registerLocalUi());
-    if (actions.registerSettingsScreen) stops.push(actions.registerSettingsScreen());
+    if (actions.registerSettingsScreen && !settingsOnlyRegistered) stops.push(actions.registerSettingsScreen());
   };
   /** Settings-only registration for a failed LOCAL bridge; never for a remote `mismatch`. */
   const registerSettingsOnly = () => {
-    if (!active) return;
+    if (!active || settingsOnlyRegistered) return;
+    settingsOnlyRegistered = true;
     if (actions.registerSettingsScreen) stops.push(actions.registerSettingsScreen());
   };
+  const identityInvoke = desktop.invoke;
+  const identityTimeoutMs = surface.identityTimeoutMs ?? DEFAULT_IDENTITY_TIMEOUT_MS;
+  const identityRetryDelaysMs = surface.identityRetryDelaysMs ?? DEFAULT_IDENTITY_RETRY_DELAYS_MS;
+  const identitySleep = surface.sleep ?? defaultSleep;
+  const scheduleRound = (round: number) => {
+    if (!active) return;
+    const delay = roundDelays.length
+      ? roundDelays[Math.min(round, roundDelays.length - 1)]!
+      : IDENTITY_ROUND_DELAY_CAP_MS;
+    roundTimer = setTimeout(() => { roundTimer = undefined; void runRound(round + 1); },
+      Math.min(delay, IDENTITY_ROUND_DELAY_CAP_MS));
+  };
+  /**
+   * 27B (26B §2): one bounded confirmation round. A failed round is never a
+   * permanent give-up — the daemon may simply not be ready yet, so the client
+   * re-confirms with escalating delays until the identity resolves (match →
+   * mount, mismatch → silent) or the plugin is unloaded.
+   */
+  async function runRound(round: number): Promise<void> {
+    if (!active || !identityInvoke || !actions.getDaemonIdentity) return;
+    const confirmation = await confirmLocalIdentity({
+      invoke: identityInvoke,
+      getDaemonIdentity: actions.getDaemonIdentity,
+      timeoutMs: identityTimeoutMs,
+      retryDelaysMs: identityRetryDelaysMs,
+      sleep: identitySleep,
+      isCancelled: () => !active,
+      onQueryFailed: (failure, ctx) => {
+        if (!active) return;
+        if (failure === "daemon-not-ready") {
+          // Startup window: the bridge answered but the local daemon has no id
+          // yet. Normal, not an error: debug level, one informational report,
+          // no settings registration (the installation may be remote) and no
+          // permanent disable — keep waiting and re-confirm.
+          debug(`[ctrl-click-explorer] 本机守护进程尚未就绪（${ctx.desktopStatus ?? "状态未知"}），等待就绪后重新确认宿主身份`);
+          report({
+            reason: "daemon-not-ready",
+            detail: `desktop daemon not ready (${ctx.desktopStatus ?? "no status"}); waiting for readiness and re-confirming`,
+            ...contextFields(ctx),
+          });
+          return;
+        }
+        persistentFailures += 1;
+        if (persistentFailures < persistentReportRounds) {
+          debug(`[ctrl-click-explorer] 宿主身份确认暂时失败（${failure}，第 ${persistentFailures} 轮），稍后重新确认`);
+          return;
+        }
+        if (persistentFailures === persistentReportRounds) {
+          // Persistent failure: report once with where it happened, keep the
+          // settings page for a possibly-local bridge failure, and STILL keep
+          // re-confirming so a later recovery mounts the takeover.
+          if (failure === "desktop-bridge-failed") {
+            warn("[ctrl-click-explorer] 未能确认本机宿主身份（桌面桥持续查询失败或超时），已暂时放弃接管本地文件链接；仍在后台重试，恢复后自动接管；Linux 路径映射设置页仍可用。");
+            report({
+              reason: "desktop-bridge-failed",
+              detail: "desktop_daemon_status failed or timed out across persistent re-confirmation rounds",
+              ...contextFields(ctx),
+            });
+            registerSettingsOnly();
+          } else {
+            warn("[ctrl-click-explorer] 未能确认本机宿主身份（安装宿主身份查询持续失败），仍在后台重试；重新加载插件可立即重试。");
+            report({
+              reason: "daemon-identity-failed",
+              detail: "daemon identity lookup failed across persistent re-confirmation rounds",
+              ...contextFields(ctx),
+            });
+          }
+        }
+      },
+    });
+    if (!active) return;
+    if (confirmation === "match") {
+      mount();
+      // Plain left-click open works through the daemon RPC regardless; only
+      // Ctrl+click reveal needs the editor capabilities. Report their absence once.
+      const missingFields: string[] = [];
+      if (typeof desktop.editor?.listTargets !== "function") missingFields.push("editor.listTargets");
+      if (typeof desktop.editor?.openTarget !== "function") missingFields.push("editor.openTarget");
+      if (missingFields.length > 0) {
+        report({ reason: "bridge-editor-missing", missingFields, detail: "desktop bridge lacks file-manager capabilities; Ctrl+click reveal is unavailable, plain open still works" });
+      }
+      return;
+    }
+    if (confirmation === "mismatch") return; // normal remote case: silent and final
+    scheduleRound(round);
+  }
   if (actions.getDaemonIdentity) {
     // Every connected daemon can contribute this plugin. A renderer-global click
     // listener must belong to the desktop's daemon, never whichever host loads first.
@@ -327,50 +491,14 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
       report({ reason: "bridge-invoke-missing", missingFields: ["invoke"], detail: "win32 desktop bridge exposes no invoke; local identity cannot be confirmed" });
       registerSettingsOnly();
     } else {
-      void confirmLocalIdentity({
-        invoke: desktop.invoke,
-        getDaemonIdentity: actions.getDaemonIdentity,
-        timeoutMs: surface.identityTimeoutMs ?? DEFAULT_IDENTITY_TIMEOUT_MS,
-        retryDelaysMs: surface.identityRetryDelaysMs ?? DEFAULT_IDENTITY_RETRY_DELAYS_MS,
-        sleep: surface.sleep ?? defaultSleep,
-        isCancelled: () => !active,
-        onQueryFailed: (failure) => {
-          if (!active) return;
-          if (failure === "desktop-bridge-failed") {
-            // The local bridge failed, timed out or always answered blank: the
-            // user keeps the settings page for Linux path mappings.
-            warn("[ctrl-click-explorer] 未能确认本机宿主身份（桌面桥查询失败、超时或始终为空），已放弃接管本地文件链接；Linux 路径映射设置页仍可用，重新加载插件可重试。");
-            report({ reason: "desktop-bridge-failed", detail: "desktop_daemon_status failed, timed out or never returned a server id within the bounded retries" });
-            registerSettingsOnly();
-          } else {
-            warn("[ctrl-click-explorer] 未能确认本机宿主身份，已放弃接管本地文件链接；重新加载插件可重试。");
-            report({ reason: "daemon-identity-failed", detail: "daemon identity lookup failed or timed out within the bounded retries" });
-          }
-        },
-      }).then((confirmation) => {
-        if (confirmation === "match") {
-          mount();
-          // Plain left-click open works through the daemon RPC regardless; only
-          // Ctrl+click reveal needs the editor capabilities. Report their absence once.
-          const missingFields: string[] = [];
-          if (typeof desktop.editor?.listTargets !== "function") missingFields.push("editor.listTargets");
-          if (typeof desktop.editor?.openTarget !== "function") missingFields.push("editor.openTarget");
-          if (missingFields.length > 0) {
-            report({ reason: "bridge-editor-missing", missingFields, detail: "desktop bridge lacks file-manager capabilities; Ctrl+click reveal is unavailable, plain open still works" });
-          }
-          return;
-        }
-        // A mismatch is the normal case for a remote host's installation:
-        // keep native link handling silently — no listener, no settings screen,
-        // no warning, no diagnostic. A failed lookup was already handled by
-        // onQueryFailed above.
-      });
+      void runRound(0);
     }
   } else {
     mount();
   }
   return () => {
     active = false;
+    if (roundTimer !== undefined) { clearTimeout(roundTimer); roundTimer = undefined; }
     if (listening) doc.removeEventListener("click", click, true);
     for (const stop of stops.splice(0)) stop();
   };
