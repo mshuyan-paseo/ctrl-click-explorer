@@ -81,6 +81,7 @@
   - `tests/host-scope.test.mjs` :: `remote installation loaded first cannot handle desktop-local links`
   - `tests/host-scope.test.mjs` :: `a responsive bridge with a blank id is daemon-not-ready`
   - `tests/host-scope.test.mjs` :: `a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery`
+  - `tests/ui-e2e/verify-ui.mjs` :: `设置屏真实渲染于 PageLayout 滚动壳体：编辑/保存成功提示像素可见`
 
 ### REQ-06：多分屏下提示不失声
 - 状态：`active`
@@ -91,6 +92,7 @@
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/ui-structure/toast-bridge.test.ts` :: `a closed split pane never silences the remaining toast bridge`
+  - `tests/ui-e2e/verify-ui.mjs` :: `本机不存在：普通点击回放交还宿主；Ctrl+点击中文错误提示像素可见`
 
 ### REQ-07：服务端错误日志单行限长脱敏
 - 状态：`active`
@@ -123,6 +125,7 @@
 
 ## 需求变更记录
 
+- `2026-12-20`：派单 82-C（R26 共享门禁 U0–U5 升级）：按 U1 为命中 UI 词且仓内已有真实浏览器 E2E 的 active/auto 条目如实补绑 real 绑定——REQ-05（验收含「设置页」保留/不重复注册）补绑 `tests/ui-e2e/verify-ui.mjs` 设置屏 PageLayout 真实渲染用例；REQ-06（原始需求「错误提示经 Paseo 通知条显示」）补绑同文件「本机不存在…Ctrl+点击中文错误提示像素可见」用例（经宿主 data-toast-host 通知条真实像素断言）。多主机身份/多分屏 ToastBridge 逻辑仍由 host-scope/toast-bridge 绑定覆盖。仅补绑既有真实用例，未改生产代码、未新增测试、未弱化规则。依据见 artifacts/goal-zero/r26-fix-82C/report.md。
 - `2026-12-20`：派单 82-B2（R26 G5）：新增真实浏览器 UI E2E 门禁 `verify:ui`（`tests/ui-e2e/`，playwright-core + react-dom 仅 devDependencies，PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1，回退系统 Edge 无头）并串入 `npm test`。真实 DOM（data-message-id 消息区 + 嵌套 Markdown 链接 + 非消息区站内路由）挂载真实客户端手势监听与设置屏：可信左键/Ctrl+点击、右键与合成点击不接管、.exe 确认框真实取消/确认、双击吞没与交还、缺失文件回放与中文错误像素可见、设置屏编辑/保存/非法行级错误脱敏可见、映射换算与站内路由保护，13 项检查连跑 5 次 0 失败。REQ-01/02/03/04 补齐真实浏览器绑定。
 - `2026-12-20`：派单 76-C（四机升级 Paseo 0.22.1 后 SDK 对齐，仅推 dev 不发版）：devDependency `@getpaseo/plugin` 0.22.0 → 0.22.1，lock 同步（未引入 zod-aot）；OVERVIEW.md:32 与 INSTALL.md:27 现时态 SDK 叙述同步 0.22.1，OVERVIEW Unreleased 追加 76-C 条目；REQ-08 现时态口径同步 0.22.1（历史 changelog 原文保留）。真实 0.22.1 宿主只读核验：21/21 锚点 PASS（含本插件依赖的 data-message-id / paseoDesktop / listTargets / openTarget / explorerTarget / file-manager / paseo:dialog:ask）；SDK client/contracts.d.ts 与 server/lifecycle.d.ts 与 0.22.0 字节级一致。运行时零改动，测试绑定不变。附带修复基线遗留缺陷：tests/release.test.mjs fixture 缺版本历史文件（65-E C1 契约要求），fa06cbe 基线 9/12 红经临时 worktree 复现确认与本轮对齐无关；fixture 补 OVERVIEW.md（Unreleased + v0.2.3）、三连发版用例按真实流程重开 Unreleased，断言未削弱，修复后 12/12 绿。
 - `2026-12-20`：派单 51-D 根治 r1-audit-G4 两项 —— REQ-07（G4-05 新增 `server/log-sanitize.ts` 统一单行限长脱敏，应用于 traceErrors/pathMappingsWatch/桌面桥诊断日志，新增 `tests/log-sanitize.test.mjs`）；REQ-08（G4-02 OVERVIEW.md:32 与 INSTALL.md:27 现时态 SDK 叙述对齐 0.22.0，保留 v0.5.0 历史条目）。同步建立本需求档案（Dimension 0）。
