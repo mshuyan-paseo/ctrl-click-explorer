@@ -1,0 +1,267 @@
+/**
+ * verify:ui — ctrl-click-explorer real-browser E2E gate (dispatch 82-B2, G5).
+ *
+ * Bundles the REAL plugin client entry with esbuild (SDK aliased to faithful DOM
+ * host doubles), serves it locally, drives a real headless browser (playwright-core,
+ * system Edge fallback) with TRUSTED clicks, and asserts real layout pixels.
+ * No daemon, no plugin install/reload: the gesture runs exactly as in the app
+ * (capture-phase document listener from client/gesture.ts + client/web.ts).
+ */
+import { build } from 'esbuild';
+import { createServer } from 'node:http';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { launchHeadlessBrowser } from './launch-browser.mjs';
+
+// Alias the SDK entries to the REAL host-dom file path so esbuild dedupes them
+// with the fixture's relative import (one shared fixture state instance).
+const hostDomPath = resolve('tests/ui-e2e/host-dom.tsx');
+const bundle = await build({
+  entryPoints: ['tests/ui-e2e/fixture.tsx'],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  platform: 'browser',
+  jsx: 'automatic',
+  sourcemap: 'inline',
+  define: { 'process.env.NODE_ENV': '"production"' },
+  plugins: [{
+    name: 'browser-host',
+    setup(builder) {
+      builder.onResolve({ filter: /^(react-native|@getpaseo\/plugin(?:\/client(?:\/ui)?)?)$/ }, () => ({ path: hostDomPath }));
+    },
+  }],
+});
+
+const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font:14px system-ui;background:#f5f5f6;color:#222}a{color:#1a6fb0}</style></head><body><div id="root"></div><script>${bundle.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script></body></html>`;
+const server = createServer((req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.end(html);
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const url = `http://127.0.0.1:${server.address().port}`;
+
+const browser = await launchHeadlessBrowser();
+const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+page.setDefaultTimeout(8000);
+const pageErrors = [];
+page.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
+page.on('console', (msg) => { if (msg.type() === 'error') pageErrors.push(msg.text()); });
+
+let count = 0;
+async function test(name, fn) {
+  await fn();
+  count += 1;
+  console.log(`PASS ${count}: ${name}`);
+}
+
+const rectOf = (selector) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { top: r.top, left: r.left, width: r.width, height: r.height };
+}, selector);
+
+const msgLink = (href) => page.locator(`article[data-message-id="m1"] a[href="${href}"]`);
+const state = () => page.evaluate(() => ({
+  opens: window.fixture.opens,
+  reveals: window.fixture.reveals,
+  hostClicks: window.fixture.hostClicks,
+  rpcCalls: window.fixture.rpcCalls,
+  toasts: window.fixture.toasts,
+}));
+
+try {
+  await page.goto(url);
+  await page.waitForSelector('article[data-message-id="m1"] a');
+  // Identity confirmation mounts the gesture and registers the toast pill + settings screen.
+  await page.waitForFunction(() => window.fixture.pills.size > 0 && window.fixture.screens.size > 0);
+
+  await test('真实左键单击消息区本地路径链接 → openLocalPath 收到规范化路径，宿主未收到原点击', async () => {
+    const rect = await rectOf('article[data-message-id="m1"] a[href="C:/work/报告 最终版.pdf"]');
+    assert.ok(rect && rect.height > 0 && rect.width > 0, `link must have real pixels: ${JSON.stringify(rect)}`);
+    await msgLink('C:/work/报告 最终版.pdf').click();
+    await page.waitForFunction(() => window.fixture.opens.length === 1);
+    const s = await state();
+    assert.deepEqual(s.opens, [{ path: 'C:\\work\\报告 最终版.pdf', confirmed: false }]);
+    assert.equal(s.hostClicks.filter((c) => c.href === 'C:/work/报告 最终版.pdf').length, 0, 'takeover stops the host handler');
+    assert.equal(s.reveals.length, 0);
+  });
+
+  await test('嵌套 Markdown 链接（strong>em>a，file:/// 带行号）真实点击同样打开', async () => {
+    await msgLink('file:///E:/workspace/demo/docs/api.md:1').click();
+    await page.waitForFunction(() => window.fixture.opens.length === 2);
+    const s = await state();
+    assert.equal(s.opens[1].path, 'E:\\workspace\\demo\\docs\\api.md');
+  });
+
+  await test('真实 Ctrl+点击 → 桌面桥 file-manager 定位选中，零打开', async () => {
+    await msgLink('C:/work/报告 最终版.pdf').click({ modifiers: ['Control'] });
+    await page.waitForFunction(() => window.fixture.reveals.length === 1);
+    const s = await state();
+    assert.deepEqual(s.reveals, [{ editorId: 'explorer', workspacePath: 'C:\\work', filePath: 'C:\\work\\报告 最终版.pdf' }]);
+    assert.equal(s.opens.length, 2, 'Ctrl+click never opens');
+  });
+
+  await test('.exe 夹具：确认框真实像素可见 → 点「取消」零启动 → 再点「打开」携带 confirmed', async () => {
+    await msgLink('C:/work/setup.exe:12').click();
+    await page.waitForSelector('[data-dialog-box]');
+    const box = await rectOf('[data-dialog-box]');
+    assert.ok(box && box.height > 0, `dialog must have real pixels: ${JSON.stringify(box)}`);
+    const message = await page.locator('[data-dialog-message]').textContent();
+    assert.ok(message.includes('C:\\work\\setup.exe'), `confirmation names the executable: ${message}`);
+    const opensBefore = (await state()).opens.length;
+    await page.locator('[data-dialog-cancel]').click();
+    await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
+    await page.waitForTimeout(150);
+    assert.equal((await state()).opens.length, opensBefore, 'cancel launches nothing');
+    // Click the link again and accept.
+    await msgLink('C:/work/setup.exe:12').click();
+    await page.waitForSelector('[data-dialog-box]');
+    await page.locator('[data-dialog-ok]').click();
+    await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
+    const s = await state();
+    assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\setup.exe', confirmed: true });
+  });
+
+  await test('真实右键点击不接管（零打开/零定位/无确认框）', async () => {
+    const before = await state();
+    await page.locator('article[data-message-id="m2"] a[href="C:/work/other.txt"]').click({ button: 'right' });
+    await page.waitForTimeout(200);
+    const s = await state();
+    assert.equal(s.opens.length, before.opens.length);
+    assert.equal(s.reveals.length, before.reveals.length);
+    assert.equal(await page.locator('[data-dialog-box]').count(), 0);
+  });
+
+  await test('合成点击（dispatchEvent，isTrusted=false）不接管，交还宿主', async () => {
+    const before = await state();
+    await page.evaluate(() => {
+      const anchor = document.querySelector('article[data-message-id="m2"] a[href="C:/work/other.txt"]');
+      anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await page.waitForTimeout(150);
+    const s = await state();
+    assert.equal(s.opens.length, before.opens.length, 'synthetic click never opens');
+    const handed = s.hostClicks.filter((c) => c.href === 'C:/work/other.txt' && c.isTrusted === false);
+    assert.ok(handed.length >= 1, 'the synthetic click reaches the host handler');
+  });
+
+  await test('本机不存在：普通点击回放交还宿主；Ctrl+点击中文错误提示像素可见', async () => {
+    await page.evaluate(() => window.fixture.setResolve((path) => path.includes('missing')
+      ? { exists: false, path, code: 'ENOENT' }
+      : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' }));
+    await msgLink('C:/work/missing.pdf').click();
+    await page.waitForFunction(() => window.fixture.hostClicks.some((c) => c.href === 'C:/work/missing.pdf' && c.isTrusted === false));
+    let s = await state();
+    assert.equal(s.opens.filter((o) => o.path.includes('missing')).length, 0, 'missing file never opens');
+    await msgLink('C:/work/missing.pdf').click({ modifiers: ['Control'] });
+    await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.includes('无法在文件管理器中定位')));
+    const toastRect = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((n) => n.textContent.includes('无法在文件管理器中定位'));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { height: r.height, width: r.width };
+    });
+    assert.ok(toastRect && toastRect.height > 0, `error toast must be visible: ${JSON.stringify(toastRect)}`);
+    s = await state();
+    assert.equal(s.reveals.length, 1, 'missing file is never revealed');
+    await page.evaluate(() => { window.fixture.setResolve(null); window.fixture.toasts = []; window.fixture.toastEmitter.emit(); });
+  });
+
+  await test('打开中重复点击同链接被吞（双击），点击其他链接交还宿主', async () => {
+    await page.evaluate(() => window.fixture.setResolveDelay(600));
+    const opensBefore = (await state()).opens.length;
+    await msgLink('C:/work/slow.pdf').click();
+    // Second TRUSTED click on the SAME link while in flight: swallowed, host never sees it.
+    await msgLink('C:/work/slow.pdf').click();
+    // A DIFFERENT link while in flight is handed to Paseo, not dropped.
+    await page.locator('article[data-message-id="m2"] a[href="C:/work/other.txt"]').click();
+    await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
+    const s = await state();
+    assert.equal(s.opens.filter((o) => o.path.includes('slow')).length, 1, 'double click opens once');
+    assert.ok(s.hostClicks.some((c) => c.href === 'C:/work/other.txt' && c.isTrusted), 'the other link reaches the host');
+    assert.equal(s.hostClicks.filter((c) => c.href === 'C:/work/slow.pdf').length, 0, 'the repeat click never reaches the host');
+    await page.evaluate(() => window.fixture.setResolveDelay(0));
+  });
+
+  await test('设置屏真实渲染于 PageLayout 滚动壳体：编辑/保存成功提示像素可见', async () => {
+    await page.evaluate(() => window.fixture.openSettings());
+    await page.waitForSelector('[data-settings-shell] [data-testid="settings-detail-scroll-body"]');
+    const shell = await rectOf('[data-testid="settings-detail-scroll-body"]');
+    assert.ok(shell && shell.height > 0, `scroll shell must have real pixels: ${JSON.stringify(shell)}`);
+    await page.getByRole('button', { name: '添加', exact: true }).click();
+    await page.locator('input[aria-label="Linux 路径 1"]').fill('/e/');
+    await page.locator('input[aria-label="对应的 Windows 路径"]').fill('E:\\');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent === '已保存，立即生效。'));
+    const noticeRect = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-row-hint]')].find((n) => n.textContent === '已保存，立即生效。');
+      const r = el.getBoundingClientRect();
+      return { height: r.height, width: r.width };
+    });
+    assert.ok(noticeRect.height > 0, `save notice must be visible: ${JSON.stringify(noticeRect)}`);
+    const stored = await page.evaluate(() => window.fixture.settingsStores.get('path-mappings').values);
+    assert.deepEqual(stored, { mappings: [{ linux: '/e/', windows: 'E:\\' }] });
+  });
+
+  await test('非法映射保存被拒：行级中文错误与未保存提示像素可见，存储不变', async () => {
+    await page.getByRole('button', { name: '添加', exact: true }).click();
+    await page.locator('input[aria-label="Linux 路径 2"]').fill('e/');
+    await page.locator('input[aria-label="对应的 Windows 路径"]').nth(1).fill('E:\\');
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForSelector('[data-row-error]');
+    const errorInfo = await page.evaluate(() => {
+      const el = document.querySelector('[data-row-error]');
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, height: r.height, role: el.getAttribute('role') };
+    });
+    assert.equal(errorInfo.text, 'Linux 路径需以单个 / 开头，例如 /e/');
+    assert.equal(errorInfo.role, 'alert');
+    assert.ok(errorInfo.height > 0, `row error must be visible: ${JSON.stringify(errorInfo)}`);
+    const notice = await page.evaluate(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent === '有映射需要修改，未保存。'));
+    assert.ok(notice, 'the unsaved notice is rendered');
+    const stored = await page.evaluate(() => window.fixture.settingsStores.get('path-mappings').values);
+    assert.deepEqual(stored, { mappings: [{ linux: '/e/', windows: 'E:\\' }] }, 'invalid rows never persist');
+    // Remove the invalid row so later checks see the clean mapping.
+    await page.getByRole('button', { name: '删除', exact: true }).nth(1).click();
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent === '已保存，立即生效。'));
+  });
+
+  await test('映射生效后消息区 Linux 链接按最长前缀换算打开', async () => {
+    await page.evaluate(() => window.fixture.closeSettings());
+    const opensBefore = (await state()).opens.length;
+    await msgLink('/e/work/a.md').click();
+    await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
+    const s = await state();
+    assert.equal(s.opens.at(-1).path, 'E:\\work\\a.md');
+    const resolveCall = s.rpcCalls.filter((c) => c.name === 'local-path.resolve').at(-1);
+    assert.ok(resolveCall, 'resolvePath was called');
+    assert.equal(resolveCall.input.path, 'E:\\work\\a.md');
+  });
+
+  await test('非消息区站内路由链接（前缀恰似映射）不被接管，交还宿主路由', async () => {
+    const before = await state();
+    await page.locator('nav[data-host-nav] a[href="/e/work/a.md"]').click();
+    await page.waitForFunction((before) => window.fixture.hostClicks.length > before, before.hostClicks.length);
+    const s = await state();
+    assert.equal(s.opens.length, before.opens.length, 'site route never opens a local file');
+    const handed = s.hostClicks.at(-1);
+    assert.equal(handed.href, '/e/work/a.md');
+    assert.equal(handed.isTrusted, true);
+  });
+
+  await test('全程零页面错误', async () => {
+    assert.deepEqual(pageErrors, []);
+  });
+
+  console.log(`[verify:ui] ctrl-click-explorer ${count}/${count} checks PASS (real browser, trusted clicks, pixel assertions)`);
+} catch (error) {
+  console.error(`[verify:ui] FAIL after ${count} checks: ${error?.stack ?? error}`);
+  process.exitCode = 1;
+} finally {
+  await page.close().catch(() => {});
+  await browser.close().catch(() => {});
+  await new Promise((resolve) => server.close(resolve));
+}

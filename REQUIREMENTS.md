@@ -13,10 +13,14 @@
 - 验收场景与真实宿主契约：
   1. 真实左键单击带盘符/file:/// 链接经 daemon `explorer.exe`/`rundll32` 打开；右键、合成点击、修饰键不接管。
   2. 一个链接打开中再次点击同链接视为双击忽略，点击其他链接交还 Paseo。
+  3. 真实浏览器（playwright-core 无头 Edge）中渲染含 `data-message-id` 消息区与嵌套 Markdown 链接的真实 DOM，挂载真实客户端手势监听：可信左键单击触发 `openLocalPath`，捕获期竞争下宿主处理器收不到被接管的点击。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/gesture.test.mjs` :: `a plain click opens the file through its default application`
   - `tests/gesture.test.mjs` :: `a repeat click on the link still opening is swallowed as a double click`
+  - `tests/ui-e2e/verify-ui.mjs` :: `真实左键单击消息区本地路径链接`
+  - `tests/ui-e2e/verify-ui.mjs` :: `嵌套 Markdown 链接`
+  - `tests/ui-e2e/verify-ui.mjs` :: `打开中重复点击同链接被吞`
 
 ### REQ-02：Ctrl+点击在文件管理器中定位
 - 状态：`active`
@@ -25,10 +29,13 @@
 - 验收场景与真实宿主契约：
   1. Ctrl+点击经桌面桥 file-manager 目标定位；缺少文件管理器能力时普通打开仍可用并上报一次诊断。
   2. 本机不存在时 Ctrl+点击提示不存在，普通点击交还 Paseo。
+  3. 真实浏览器中真实 Ctrl+点击触发 `editor.openTarget` 定位选中（零打开）；缺失文件 Ctrl+点击的中文错误经通知条真实渲染且像素高度 > 0。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/gesture.test.mjs` :: `Ctrl+click still reveals the file in the file manager`
   - `tests/gesture.test.mjs` :: `Ctrl+click on a missing local file shows error and does not replay`
+  - `tests/ui-e2e/verify-ui.mjs` :: `真实 Ctrl+点击`
+  - `tests/ui-e2e/verify-ui.mjs` :: `本机不存在：普通点击回放交还宿主`
 
 ### REQ-03：可执行文件打开前防误点确认
 - 状态：`active`
@@ -37,11 +44,13 @@
 - 验收场景与真实宿主契约：
   1. 清单内扩展名（含无主名 dotfile、尾随点空格剥离后）触发确认；取消不打开。
   2. 服务端对未携带 confirmed 的可执行打开拒绝；ADS 流后缀/尾随点空格段在解析与服务端双层拒绝。
+  3. 真实浏览器中点击 `.exe` 夹具链接弹出真实 DOM 确认框（像素高度 > 0），真实点击「取消」零启动、再点「打开」携带 `confirmed: true`。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/gesture.test.mjs` :: `executables ask first and a cancel never launches anything`
   - `tests/open.test.mjs` :: `an executable file is opened only with the confirmation flag`
   - `tests/ads-stream.test.mjs` :: `parseLinkTarget rejects every ADS stream suffix after the drive prefix`
+  - `tests/ui-e2e/verify-ui.mjs` :: `.exe 夹具：确认框真实像素可见`
 
 ### REQ-04：Linux 路径按设置映射且仅作用于消息区
 - 状态：`active`
@@ -55,6 +64,10 @@
   - `tests/mapping.test.mjs` :: `maps through the longest matching prefix and only on segment boundaries`
   - `tests/gesture.test.mjs` :: `a site-relative link outside the message area is never treated as a mapped Linux path`
   - `tests/path.test.mjs` :: `file://server/x stays null even when a mapping coincides with the authority`
+  - `tests/ui-e2e/verify-ui.mjs` :: `设置屏真实渲染于 PageLayout 滚动壳体`
+  - `tests/ui-e2e/verify-ui.mjs` :: `非法映射保存被拒`
+  - `tests/ui-e2e/verify-ui.mjs` :: `映射生效后消息区 Linux 链接按最长前缀换算打开`
+  - `tests/ui-e2e/verify-ui.mjs` :: `非消息区站内路由链接`
 
 ### REQ-05：多主机下仅本机守护身份接管并持续重确认
 - 状态：`active`
@@ -110,6 +123,7 @@
 
 ## 需求变更记录
 
+- `2026-12-20`：派单 82-B2（R26 G5）：新增真实浏览器 UI E2E 门禁 `verify:ui`（`tests/ui-e2e/`，playwright-core + react-dom 仅 devDependencies，PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1，回退系统 Edge 无头）并串入 `npm test`。真实 DOM（data-message-id 消息区 + 嵌套 Markdown 链接 + 非消息区站内路由）挂载真实客户端手势监听与设置屏：可信左键/Ctrl+点击、右键与合成点击不接管、.exe 确认框真实取消/确认、双击吞没与交还、缺失文件回放与中文错误像素可见、设置屏编辑/保存/非法行级错误脱敏可见、映射换算与站内路由保护，13 项检查连跑 5 次 0 失败。REQ-01/02/03/04 补齐真实浏览器绑定。
 - `2026-12-20`：派单 76-C（四机升级 Paseo 0.22.1 后 SDK 对齐，仅推 dev 不发版）：devDependency `@getpaseo/plugin` 0.22.0 → 0.22.1，lock 同步（未引入 zod-aot）；OVERVIEW.md:32 与 INSTALL.md:27 现时态 SDK 叙述同步 0.22.1，OVERVIEW Unreleased 追加 76-C 条目；REQ-08 现时态口径同步 0.22.1（历史 changelog 原文保留）。真实 0.22.1 宿主只读核验：21/21 锚点 PASS（含本插件依赖的 data-message-id / paseoDesktop / listTargets / openTarget / explorerTarget / file-manager / paseo:dialog:ask）；SDK client/contracts.d.ts 与 server/lifecycle.d.ts 与 0.22.0 字节级一致。运行时零改动，测试绑定不变。附带修复基线遗留缺陷：tests/release.test.mjs fixture 缺版本历史文件（65-E C1 契约要求），fa06cbe 基线 9/12 红经临时 worktree 复现确认与本轮对齐无关；fixture 补 OVERVIEW.md（Unreleased + v0.2.3）、三连发版用例按真实流程重开 Unreleased，断言未削弱，修复后 12/12 绿。
 - `2026-12-20`：派单 51-D 根治 r1-audit-G4 两项 —— REQ-07（G4-05 新增 `server/log-sanitize.ts` 统一单行限长脱敏，应用于 traceErrors/pathMappingsWatch/桌面桥诊断日志，新增 `tests/log-sanitize.test.mjs`）；REQ-08（G4-02 OVERVIEW.md:32 与 INSTALL.md:27 现时态 SDK 叙述对齐 0.22.0，保留 v0.5.0 历史条目）。同步建立本需求档案（Dimension 0）。
 - `2026-12-20`：首次建立 REQUIREMENTS.md，依据 OVERVIEW.md 与 r1-audit-G4.md 忠实还原 REQ-01–06 原始需求并绑定既有通过测试（历史还原条目显式标注待用户核对）。

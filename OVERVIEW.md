@@ -33,6 +33,7 @@
 
 ## Unreleased
 
+- 派单 82-B2（R26 G5）：新增真实浏览器 UI 交互 E2E 门禁 `verify:ui` 并串入 `npm test`（`tests/ui-e2e/`）。仅 devDependencies 添加 `playwright-core` + `react-dom`（安装跳过浏览器下载，回退系统 Microsoft Edge 无头，`CA_BROWSER_CHANNEL` 可覆盖），运行时零依赖污染。真实 DOM 渲染含 `data-message-id` 消息区（嵌套 Markdown 链接）与非消息区站内路由链接，挂载真实客户端手势监听与 Linux 路径映射设置屏：可信左键单击打开、Ctrl+点击定位、`.exe` 确认框真实取消/确认、右键与合成点击不接管、双击吞没与异链接交还、缺失文件回放与中文错误像素可见、设置屏编辑/保存/非法行级错误脱敏可见、映射换算与站内路由保护，13 项真实点击与像素断言检查。REQUIREMENTS.md REQ-01/02/03/04 同步补齐真实浏览器绑定。
 - Dispatch 65-E (C1/C2/C6): synced check-docs / check-log-sanitize gates and the precise check-requirements skip-detection; configured paseoGates.sanitizers; added the missing v0.5.1 version note below (C1 drift fix).
 - 派单 76-C：SDK 对齐 Paseo `0.22.1`（devDependency `@getpaseo/plugin` 对齐 `0.22.1`，由 0.22.0 升级，lock 同步，未引入 `zod-aot`），运行时零改动；清单要求保持 `>=0.21.5`。真实 `0.22.1` 宿主只读核验：21/21 锚点 PASS（含 `data-message-id`、`paseoDesktop`、`listTargets`/`openTarget`/`explorerTarget`/`file-manager`、`paseo:dialog:ask`）；SDK `client/contracts.d.ts` 与 `server/lifecycle.d.ts` 与 0.22.0 字节级一致。OVERVIEW/INSTALL 现时态 SDK 叙述同步 `0.22.1`（REQ-08）。
 - 派单 76-C 附带修复基线遗留缺陷：`tests/release.test.mjs` fixture 未创建版本历史文件，与 65-E C1 发版契约（release.mjs 要求 CHANGELOG.md 或 OVERVIEW.md 承载 Unreleased/目标版本条目）脱节，fa06cbe 基线即 9/12 红（临时 worktree 复现在案）。fixture 补齐 OVERVIEW.md（Unreleased + v0.2.3 条目），三连发版用例按真实流程在每次发版后重开 Unreleased；全部断言原样保留，修复后 12/12 绿。
