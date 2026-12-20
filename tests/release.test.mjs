@@ -49,6 +49,22 @@ function fixture(t, options = {}) {
       fr: { name: 'Exemple' },
     },
   });
+  // C1 (dispatch 65-E): release.mjs promotes the version-history "Unreleased" heading and
+  // refuses to release without a history file (CHANGELOG.md or OVERVIEW.md). The fixture
+  // must carry the same single version-history source as a real plugin repo; without it
+  // every release path aborts at prepareHistoryEdit before the gates under test ever run.
+  writeFileSync(join(cwd, 'OVERVIEW.md'), [
+    '# test-plugin',
+    '',
+    '## Unreleased',
+    '',
+    '- fixture pending change',
+    '',
+    '## v0.2.3',
+    '',
+    '- fixture baseline',
+    '',
+  ].join('\n'));
   git('add', '.');
   git('commit', '-qm', 'Initial fixture');
   const before = git('rev-parse', 'HEAD');
@@ -89,11 +105,19 @@ test('releases metadata and an annotated tag, and repeating an explicit version 
 });
 
 test('relative versions reset the appropriate components', (t) => {
-  const { read, run } = fixture(t);
+  const { cwd, read, run, git } = fixture(t);
   for (const [bump, expected] of [['patch', '0.2.4'], ['minor', '0.3.0'], ['major', '1.0.0']]) {
     const result = run(bump);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(read('package.json').version, expected);
+    // C1: a release consumes the Unreleased heading; the next development cycle
+    // re-opens it before the next release (mirrors the real repo workflow).
+    if (bump !== 'major') {
+      const overview = join(cwd, 'OVERVIEW.md');
+      writeFileSync(overview, readFileSync(overview, 'utf8').replace(/^## v\d+\.\d+\.\d+[^\n]*$/m, (m) => '## Unreleased\n\n- next cycle\n\n' + m));
+      git('add', 'OVERVIEW.md');
+      git('commit', '-qm', 'open next unreleased cycle');
+    }
   }
 });
 
