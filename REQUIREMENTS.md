@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-20`
+- 最后更新：`2026-12-21`
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -64,7 +64,9 @@
   - `tests/mapping.test.mjs` :: `maps through the longest matching prefix and only on segment boundaries`
   - `tests/gesture.test.mjs` :: `a site-relative link outside the message area is never treated as a mapped Linux path`
   - `tests/path.test.mjs` :: `file://server/x stays null even when a mapping coincides with the authority`
+  - `tests/path.test.mjs` :: `G3-CCE-03: rejects URL-encoded %20 trailing spaces after decoding`
   - `tests/ui-e2e/verify-ui.mjs` :: `设置屏真实渲染于 PageLayout 滚动壳体`
+  - `tests/ui-e2e/verify-ui.mjs` :: `G3-CCE-01 设置保存失败`
   - `tests/ui-e2e/verify-ui.mjs` :: `非法映射保存被拒`
   - `tests/ui-e2e/verify-ui.mjs` :: `映射生效后消息区 Linux 链接按最长前缀换算打开`
   - `tests/ui-e2e/verify-ui.mjs` :: `非消息区站内路由链接`
@@ -80,6 +82,9 @@
 - 自动化验证：
   - `tests/host-scope.test.mjs` :: `remote installation loaded first cannot handle desktop-local links`
   - `tests/host-scope.test.mjs` :: `a responsive bridge with a blank id is daemon-not-ready`
+  - `tests/host-scope.test.mjs` :: `G3-CCE-04: transient daemon-not-ready during restart window reports nothing before the grace threshold`
+  - `tests/host-scope.test.mjs` :: `G3-CCE-05: dispose cancels an active defaultSleep timer during identity retries`
+  - `tests/host-scope.test.mjs` :: `G3-CCE-05: desktopDiagnosticRpc bounds missingFields count and item length`
   - `tests/host-scope.test.mjs` :: `a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery`
   - `tests/ui-e2e/verify-ui.mjs` :: `设置屏真实渲染于 PageLayout 滚动壳体：编辑/保存成功提示像素可见`
 
@@ -109,11 +114,11 @@
 ### REQ-08：文档现时态 SDK 版本与代码一致
 - 状态：`active`
 - 来源：用户原始指令（2026-12-20 派单 51-D G4-02，依据 r1-audit-G4.md）。
-- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.22.1），历史 changelog 原文保留。
+- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.22.2），历史 changelog 原文保留。
 - 验收场景与真实宿主契约：
-  1. OVERVIEW 首段与 INSTALL 的 SDK 叙述为 0.22.1；v0.5.0 历史条目不改。
+  1. OVERVIEW 首段与 INSTALL 的 SDK 叙述为 0.22.2；v0.5.0/v0.5.2 历史条目不改。
 - 验证级别：`manual-only`
-- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-20 派单 76-C 人工核对 OVERVIEW.md:32 / INSTALL.md:27 与 package.json devDependency 一致（0.22.1），v0.5.0 历史条目保留）。
+- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-21 派单 120-D 人工核对 OVERVIEW.md:32 / INSTALL.md:27 与 package.json devDependency 一致（0.22.2），历史条目保留）。
 - 无法自动化的具体原因：文档现时态叙述与历史条目的区分属语义核对，确定性脚本门禁（check-requirements）校验结构而非文档措辞。
 
 ## 非目标与显式取舍
@@ -124,6 +129,8 @@
 - 本次 51-D 仅推 dev，不发版、不改版本号、不动 main、不打 tag、不安装/重载插件或重启 Paseo。
 
 ## 需求变更记录
+
+- `2026-12-21`（派单 120-D）：仅推 dev 不发版，根治 `audit-117-g3.md` §2.3 六项并定向同步共享门禁母版（`check-docs.mjs`、`check-log-sanitize.mjs`）。`G3-CCE-01`：先修正 `settings-structure.test.ts` 中失真 `useSettings` 替身（真实先 `null` 后推送非空 `saveError` 快照），再修复 `client/settings.tsx` 陈旧闭包遮蔽，渲染期以最新 `settings.saveError` 优先于冲突提示，补 `verify:ui` 真实浏览器回归。`G3-CCE-02`：SDK 精确对齐 `@getpaseo/plugin` `0.22.2` 并同步 lockfile，`requirements.paseo` 保持 `>=0.22.0`，同步 OVERVIEW/INSTALL/REQ-08 现时态叙述。`G3-CCE-03`：`shared/local-path.ts` 仅在解码前修剪外层空白，确保 `%20` 尾部空格被 `hasTrailingDotOrSpaceSegment` 准确拦截返回 `null`。`G3-CCE-04`：`client/gesture.ts` 为 `daemon-not-ready` 增加独立计数与 `NOT_READY_REPORT_ROUNDS = 3` 短宽限（更新两条相关旧测试断言至新契约）。`G3-CCE-05`：`defaultSleep` 支持 `AbortSignal` 并在 `dispose` 清理定时器，`desktopDiagnosticRpc` 为 `missingFields` 补齐长度与数量上限。`G3-CCE-06`：`index.server.ts` 移除过时 `SDK 0.21.2+` 注释。先红后绿（红基线 `artifacts/self-check-0222/fix-120-d/red-baseline.log`）。
 
 - `2026-12-20`：派单 82-C（R26 共享门禁 U0–U5 升级）：按 U1 为命中 UI 词且仓内已有真实浏览器 E2E 的 active/auto 条目如实补绑 real 绑定——REQ-05（验收含「设置页」保留/不重复注册）补绑 `tests/ui-e2e/verify-ui.mjs` 设置屏 PageLayout 真实渲染用例；REQ-06（原始需求「错误提示经 Paseo 通知条显示」）补绑同文件「本机不存在…Ctrl+点击中文错误提示像素可见」用例（经宿主 data-toast-host 通知条真实像素断言）。多主机身份/多分屏 ToastBridge 逻辑仍由 host-scope/toast-bridge 绑定覆盖。仅补绑既有真实用例，未改生产代码、未新增测试、未弱化规则。依据见 artifacts/goal-zero/r26-fix-82C/report.md。
 - `2026-12-20`：派单 82-B2（R26 G5）：新增真实浏览器 UI E2E 门禁 `verify:ui`（`tests/ui-e2e/`，playwright-core + react-dom 仅 devDependencies，PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1，回退系统 Edge 无头）并串入 `npm test`。真实 DOM（data-message-id 消息区 + 嵌套 Markdown 链接 + 非消息区站内路由）挂载真实客户端手势监听与设置屏：可信左键/Ctrl+点击、右键与合成点击不接管、.exe 确认框真实取消/确认、双击吞没与交还、缺失文件回放与中文错误像素可见、设置屏编辑/保存/非法行级错误脱敏可见、映射换算与站内路由保护，13 项检查连跑 5 次 0 失败。REQ-01/02/03/04 补齐真实浏览器绑定。

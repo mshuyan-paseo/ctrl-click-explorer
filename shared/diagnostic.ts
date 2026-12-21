@@ -25,7 +25,7 @@ export const desktopDiagnosticRpc = defineRpc({
       "bridge-editor-missing",
       "daemon-not-ready",
     ]),
-    missingFields: z.array(z.string()).optional(),
+    missingFields: z.array(z.string().max(80)).max(16).optional(),
     detail: z.string().max(200),
     /** The installation's own daemon serverId (the host this report lands on), when known. */
     installationHostId: z.string().max(120).optional(),

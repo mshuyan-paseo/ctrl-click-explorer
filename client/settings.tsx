@@ -14,11 +14,13 @@ type Row = PathMapping & { key: number };
 let nextKey = 0;
 const toRows = (mappings: readonly PathMapping[]): Row[] => mappings.map((mapping) => ({ ...mapping, key: nextKey++ }));
 
+type SaveFeedback = { kind: "none" } | { kind: "saved" } | { kind: "validation" } | { kind: "failed" };
+
 export function PathMappingSettings(_props: PluginSurfaceProps) {
   const settings = useSettings(pathMappingSettings);
   const [rows, setRows] = useState<Row[]>([]);
   const [errors, setErrors] = useState<MappingRowErrors[]>([]);
-  const [notice, setNotice] = useState("");
+  const [feedback, setFeedback] = useState<SaveFeedback>({ kind: "none" });
   const revision = settings.status === "ready" ? settings.revision : null;
 
   useEffect(() => {
@@ -50,24 +52,29 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
   }
 
   const update = (key: number, field: keyof PathMapping, value: string) => {
-    setNotice("");
+    setFeedback({ kind: "none" });
     setRows((current) => current.map((row) => (row.key === key ? { ...row, [field]: value } : row)));
   };
   const save = async () => {
     const result = validateMappingRows(rows);
     if ("errors" in result) {
       setErrors(result.errors);
-      setNotice("有映射需要修改，未保存。");
+      setFeedback({ kind: "validation" });
       return;
     }
     setErrors([]);
+    setFeedback({ kind: "none" });
     const saved = await settings.save({ mappings: result.mappings }, settings.revision);
-    if (saved) setNotice("已保存，立即生效。");
-    // A failed save may carry a real host reason (disk error, invalid write).
-    // Only a plain conflict without one falls back to the generic hint.
-    else if (!settings.saveError) setNotice("未保存：设置已在别处修改，请重新读取后再试。");
-    else setNotice("");
+    // Do not read settings.saveError from this stale pre-save closure: the host
+    // publishes any real saveError on the next render snapshot. Derive the hint
+    // from the latest snapshot during render so real host errors always win.
+    setFeedback(saved ? { kind: "saved" } : { kind: "failed" });
   };
+  const saveHint =
+    feedback.kind === "validation" ? "有映射需要修改，未保存。"
+    : feedback.kind === "saved" ? "已保存，立即生效。"
+    : feedback.kind === "failed" ? (settings.saveError || "未保存：设置已在别处修改，请重新读取后再试。")
+    : settings.saveError || undefined;
 
   return (
     <SettingsSection title="Linux 路径映射">
@@ -99,7 +106,7 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
             label="删除这条映射"
             actionLabel="删除"
             onPress={() => {
-              setNotice("");
+              setFeedback({ kind: "none" });
               setErrors([]);
               setRows((current) => current.filter((item) => item.key !== row.key));
             }}
@@ -117,7 +124,7 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
         />
         <SettingsAction
           label="保存映射"
-          hint={notice || settings.saveError || undefined}
+          hint={saveHint}
           actionLabel={settings.saving ? "正在保存…" : "保存"}
           onPress={() => { void save(); }}
           disabled={settings.saving}
@@ -126,7 +133,7 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
           label="恢复默认映射"
           hint="清空所有映射（默认不拦截 Linux 路径）"
           actionLabel="恢复默认"
-          onPress={() => { setNotice(""); void settings.reset(); }}
+          onPress={() => { setFeedback({ kind: "none" }); void settings.reset(); }}
           disabled={settings.saving}
         />
       </SettingsCard>

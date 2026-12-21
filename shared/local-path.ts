@@ -106,7 +106,8 @@ function normalize(path: string): string | null {
  */
 export function parseLinkTarget(href: string, mappings: readonly PathMapping[] = []): LinkTarget | null {
   if (typeof href !== "string") return null;
-  // Trim first: a link carrying trailing whitespace looks identical but never stats.
+  // Trim outer unencoded whitespace BEFORE URL decoding so literal %20 trailing
+  // spaces in file names survive decoding and hit hasTrailingDotOrSpaceSegment.
   let path = href.trim();
   if (!path || CONTROL.test(path)) return null;
   path = path.replace(FILE_URL_PREFIX, "");
@@ -120,8 +121,11 @@ export function parseLinkTarget(href: string, mappings: readonly PathMapping[] =
   path = stripInlineLines(path);
   const withoutHash = stripHashLines(path);
   if (withoutHash === null) return null;
-  const normalized = normalize(decodePath(withoutHash));
-  if (!normalized || CONTROL.test(normalized)) return null;
+  const trimmed = normalize(withoutHash);
+  if (!trimmed) return null;
+  const decoded = decodePath(trimmed);
+  if (!decoded || CONTROL.test(decoded)) return null;
+  const normalized = decoded.replace(/\\/g, "/");
   if (WINDOWS_DRIVE.test(normalized)) {
     if (hasStreamSuffix(normalized) || hasTrailingDotOrSpaceSegment(normalized)) return null;
     return { path: normalized.replace(/\//g, "\\"), linuxPath: null };

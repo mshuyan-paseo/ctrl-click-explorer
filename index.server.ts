@@ -37,7 +37,7 @@ export default function contribute(server: PluginServerContext) {
   const currentMappings = (state: Awaited<ReturnType<typeof mappingSettings.read>>): PathMapping[] =>
     // Invalid settings intercept no Linux links: Paseo keeps handling them.
     state.status === "ready" ? state.values.mappings : [];
-  // SDK 0.21.2+ invokes a returned cleanup when the subscriber aborts, so the
+  // The host invokes the returned cleanup when the subscriber aborts, so the
   // subscription owns its teardown instead of a separate signal listener.
   server.handle(pathMappingsWatch, (_input, context) => {
     let changed = false;

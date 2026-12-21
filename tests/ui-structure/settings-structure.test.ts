@@ -121,13 +121,25 @@ test("saveError notice: structure clean", async () => {
 
 test("a failed save shows the real saveError instead of the generic conflict hint", async () => {
   resetHarness();
+  // Faithful Paseo useSettings timing: saveError is null before the click;
+  // save() triggers a re-render carrying a new snapshot with non-null saveError
+  // and resolves false.
   harness.settingsOverride = ready(
     { mappings: [] },
-    { save: async () => false, saveError: "设置写入磁盘失败：EACCES" },
+    {
+      saveError: null,
+      save: async () => {
+        harness.settingsOverride = ready({ mappings: [] }, { saveError: "设置写入磁盘失败：EACCES" });
+        return false;
+      },
+    },
   );
   const renderer = await renderStructure(h(PathMappingSettings, props));
   await act(async () => {
-    renderer.root.findByProps({ label: "保存映射" }).props.onPress();
+    await renderer.root.findByProps({ label: "保存映射" }).props.onPress();
+  });
+  await act(async () => {
+    renderer.update(h(PathMappingSettings, props));
   });
   assert.equal(renderer.root.findByProps({ label: "保存映射" }).props.hint, "设置写入磁盘失败：EACCES");
   await unmountStructure(renderer);
@@ -135,10 +147,22 @@ test("a failed save shows the real saveError instead of the generic conflict hin
 
 test("a plain save conflict keeps the generic retry hint", async () => {
   resetHarness();
-  harness.settingsOverride = ready({ mappings: [] }, { save: async () => false, saveError: null });
+  harness.settingsOverride = ready(
+    { mappings: [] },
+    {
+      saveError: null,
+      save: async () => {
+        harness.settingsOverride = ready({ mappings: [] }, { saveError: null });
+        return false;
+      },
+    },
+  );
   const renderer = await renderStructure(h(PathMappingSettings, props));
   await act(async () => {
-    renderer.root.findByProps({ label: "保存映射" }).props.onPress();
+    await renderer.root.findByProps({ label: "保存映射" }).props.onPress();
+  });
+  await act(async () => {
+    renderer.update(h(PathMappingSettings, props));
   });
   assert.equal(renderer.root.findByProps({ label: "保存映射" }).props.hint, "未保存：设置已在别处修改，请重新读取后再试。");
   await unmountStructure(renderer);

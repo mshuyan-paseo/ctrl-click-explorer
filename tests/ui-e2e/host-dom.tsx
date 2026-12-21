@@ -58,6 +58,8 @@ export const fixture = {
   screens: new Map<string, (props: any) => ReactNode>(),
   pills: new Map<string, (props: any) => ReactNode>(),
   hostClicks: [] as { href: string | null; isTrusted: boolean; button: number }[],
+  nextSaveError: null as string | null,
+  forceNextConflict: false,
   revisionSeq: 0,
 };
 (globalThis as any).window.fixture = fixture;
@@ -155,9 +157,21 @@ export class SettingsStore {
     this.changed();
   }
   save = async (values: any, revision: string): Promise<boolean> => {
-    if (revision !== this.revision) {
+    if (fixture.forceNextConflict || revision !== this.revision) {
       // Conflict without a host reason: the plugin shows its generic hint.
+      fixture.forceNextConflict = false;
       this.saveError = null;
+      this.changed();
+      return false;
+    }
+    if (fixture.nextSaveError) {
+      const reason = fixture.nextSaveError;
+      fixture.nextSaveError = null;
+      this.saving = true;
+      this.saveError = null;
+      this.changed();
+      this.saveError = reason;
+      this.saving = false;
       this.changed();
       return false;
     }

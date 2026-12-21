@@ -135,3 +135,18 @@ test('rejects path components Win32 would silently rewrite (trailing dots or spa
   // through; the returned path is the real file, so the executable guard sees it.
   assert.equal(parseLocalPath('C:/work/setup.exe '), 'C:\\work\\setup.exe');
 });
+
+test('G3-CCE-03: rejects URL-encoded %20 trailing spaces after decoding', () => {
+  const mappings = [{ linux: '/e/', windows: 'E:\\' }];
+  for (const href of [
+    'file:///e/work/note.txt%20',
+    'file:///E:/work/note.txt%20',
+    'file:///e/work/setup.exe%20',
+    'file:///E:/work/note.txt%20#L5',
+    '"E:/work/note.txt%20"',
+  ]) {
+    assert.equal(parseLocalPath(href, mappings), null, href);
+  }
+  // A leading encoded space is preserved and does not hit Win32 trailing-space rewriting.
+  assert.equal(parseLocalPath('file:///E:/work/%20note.txt'), 'E:\\work\\ note.txt');
+});

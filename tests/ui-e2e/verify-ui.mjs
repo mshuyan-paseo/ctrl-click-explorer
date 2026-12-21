@@ -229,6 +229,26 @@ try {
     await page.waitForFunction(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent === '已保存，立即生效。'));
   });
 
+  await test('G3-CCE-01 设置保存失败：真实 saveError 优先显示不被冲突文案遮蔽，纯冲突仍保留冲突提示', async () => {
+    await page.evaluate(() => { window.fixture.nextSaveError = '设置写入磁盘失败：EACCES'; });
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent === '设置写入磁盘失败：EACCES'));
+    const errRect = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-row-hint]')].find((n) => n.textContent === '设置写入磁盘失败：EACCES');
+      const r = el.getBoundingClientRect();
+      return { height: r.height, width: r.width };
+    });
+    assert.ok(errRect.height > 0 && errRect.width > 0, `real saveError must be visible: ${JSON.stringify(errRect)}`);
+    const hasConflict = await page.evaluate(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent.includes('已在别处修改')));
+    assert.equal(hasConflict, false, 'generic conflict hint must not mask real saveError');
+
+    await page.evaluate(() => { window.fixture.forceNextConflict = true; });
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent === '未保存：设置已在别处修改，请重新读取后再试。'));
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-row-hint]')].some((n) => n.textContent === '已保存，立即生效。'));
+  });
+
   await test('映射生效后消息区 Linux 链接按最长前缀换算打开', async () => {
     await page.evaluate(() => window.fixture.closeSettings());
     const opensBefore = (await state()).opens.length;

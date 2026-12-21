@@ -74,6 +74,8 @@ export type Surface = {
   identityRoundDelaysMs?: readonly number[];
   /** Consecutive bridge/identity failure rounds before the persistent-failure report. */
   persistentReportRounds?: number;
+  /** Consecutive daemon-not-ready rounds before emitting the informational diagnostic once. */
+  notReadyReportRounds?: number;
   /** Debug-level sink for transient waiting states; defaults to console.debug. */
   debug?: (message: string) => void;
 };
@@ -95,6 +97,8 @@ export const DEFAULT_IDENTITY_ROUND_DELAYS_MS: readonly number[] = [5000, 15000,
 export const IDENTITY_ROUND_DELAY_CAP_MS = 60_000;
 /** Consecutive bridge/identity failure rounds before reporting a persistent failure. */
 export const PERSISTENT_REPORT_ROUNDS = 3;
+/** Consecutive daemon-not-ready rounds before reporting the startup window once. */
+export const NOT_READY_REPORT_ROUNDS = 3;
 
 /**
  * Paseo marks every rendered chat row container with `data-message-id` (all
@@ -105,8 +109,19 @@ export const PERSISTENT_REPORT_ROUNDS = 3;
  */
 export const DEFAULT_MESSAGE_LINK_SELECTOR = '[data-message-id]';
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
@@ -264,7 +279,11 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const debug = surface.debug ?? ((message: string) => console.debug(message));
   const roundDelays = surface.identityRoundDelaysMs ?? DEFAULT_IDENTITY_ROUND_DELAYS_MS;
   const persistentReportRounds = surface.persistentReportRounds ?? PERSISTENT_REPORT_ROUNDS;
+  const notReadyReportRounds = surface.notReadyReportRounds ?? NOT_READY_REPORT_ROUNDS;
+  const sleepAbort = new AbortController();
   let roundTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Consecutive daemon-not-ready rounds (kept separate from persistentFailures). */
+  let notReadyRounds = 0;
   /** Consecutive bridge/identity failure rounds (daemon-not-ready never counts). */
   let persistentFailures = 0;
   /** Settings screen already registered by a persistent-failure or invoke-missing path. */
@@ -398,7 +417,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const identityInvoke = desktop.invoke;
   const identityTimeoutMs = surface.identityTimeoutMs ?? DEFAULT_IDENTITY_TIMEOUT_MS;
   const identityRetryDelaysMs = surface.identityRetryDelaysMs ?? DEFAULT_IDENTITY_RETRY_DELAYS_MS;
-  const identitySleep = surface.sleep ?? defaultSleep;
+  const identitySleep = surface.sleep ?? ((ms: number) => defaultSleep(ms, sleepAbort.signal));
   const scheduleRound = (round: number) => {
     if (!active) return;
     const delay = roundDelays.length
@@ -426,15 +445,18 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         if (!active) return;
         if (failure === "daemon-not-ready") {
           // Startup window: the bridge answered but the local daemon has no id
-          // yet. Normal, not an error: debug level, one informational report,
-          // no settings registration (the installation may be remote) and no
-          // permanent disable — keep waiting and re-confirm.
-          debug(`[ctrl-click-explorer] 本机守护进程尚未就绪（${ctx.desktopStatus ?? "状态未知"}），等待就绪后重新确认宿主身份`);
-          report({
-            reason: "daemon-not-ready",
-            detail: `desktop daemon not ready (${ctx.desktopStatus ?? "no status"}); waiting for readiness and re-confirming`,
-            ...contextFields(ctx),
-          });
+          // yet. Normal, not an error: stay debug-only during the short grace
+          // window so normal restart windows produce zero cross-host log noise,
+          // then emit one informational report if still unready.
+          notReadyRounds += 1;
+          debug(`[ctrl-click-explorer] 本机守护进程尚未就绪（${ctx.desktopStatus ?? "状态未知"}，第 ${notReadyRounds} 轮），等待就绪后重新确认宿主身份`);
+          if (notReadyRounds >= notReadyReportRounds) {
+            report({
+              reason: "daemon-not-ready",
+              detail: `desktop daemon not ready (${ctx.desktopStatus ?? "no status"}); waiting for readiness and re-confirming`,
+              ...contextFields(ctx),
+            });
+          }
           return;
         }
         persistentFailures += 1;
@@ -498,6 +520,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   }
   return () => {
     active = false;
+    sleepAbort.abort();
     if (roundTimer !== undefined) { clearTimeout(roundTimer); roundTimer = undefined; }
     if (listening) doc.removeEventListener("click", click, true);
     for (const stop of stops.splice(0)) stop();

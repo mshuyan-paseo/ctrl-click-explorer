@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {DEFAULT_IDENTITY_RETRY_DELAYS_MS,DEFAULT_IDENTITY_ROUND_DELAYS_MS,DEFAULT_IDENTITY_TIMEOUT_MS,IDENTITY_ROUND_DELAY_CAP_MS,PERSISTENT_REPORT_ROUNDS,confirmLocalIdentity,installClickExplorer} from '../client/gesture.ts';
 import contribute from '../index.server.ts';
 import {localDaemonIdentity} from '../client/identity.ts';
+import {desktopDiagnosticRpc} from '../shared/diagnostic.ts';
 const settled=()=>new Promise(r=>setImmediate(r));
 function fixture(desktopId='desktop-local',options={}){
   const listeners=[];const opens=[];const errors=[];const warns=[];const debugs=[];const sleeps=[];const diagnostics=[];const registrations=[];let statusCalls=0;
@@ -122,14 +123,16 @@ test('a transient bridge failure recovers: re-confirmation mounts the takeover w
 
 test('a responsive bridge with a blank id is daemon-not-ready: informational, no error, mounts when the daemon is ready',async()=>{
   let calls=0;
-  const f=fixture('desktop-local',{status:()=>{calls+=1;return calls<4?{serverId:'',status:'stopped',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
+  // With identityRetryDelaysMs:[0] each round makes 2 attempts; 6 blank answers
+  // span 3 full rounds (meeting NOT_READY_REPORT_ROUNDS=3) before recovery on call 7.
+  const f=fixture('desktop-local',{status:()=>{calls+=1;return calls<7?{serverId:'',status:'stopped',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
     identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],appInstanceId:'app-instance-1'});
   const dispose=f.install('desktop-local');
   await new Promise(r=>setTimeout(r,300));
   assert.equal(f.listeners.length,1,'mounted after the daemon became ready');
   assert.deepEqual(f.warns,[],'the startup window is never an error');
   const notReady=f.diagnostics.filter(d=>d.reason==='daemon-not-ready');
-  assert.equal(notReady.length,1,'one informational report per installation');
+  assert.equal(notReady.length,1,'one informational report per installation after grace window');
   assert.equal(notReady[0].desktopStatus,'stopped');
   assert.equal(notReady[0].desktopHostname,'DESKTOP-BOX');
   assert.equal(notReady[0].installationHostId,'desktop-local');
@@ -161,7 +164,7 @@ test('a remote installation failing during the startup window stays debug-level 
   await new Promise(r=>setTimeout(r,300));
   assert.equal(f.listeners.length,0,'a remote installation never mounts');
   assert.deepEqual(f.warns,[],'no error for the startup window of a remote installation');
-  assert.deepEqual(f.diagnostics.map(d=>d.reason),['daemon-not-ready'],'only the informational startup report, nothing after mismatch');
+  assert.deepEqual(f.diagnostics,[],'transient startup window before mismatch emits zero cross-host noise');
   assert.deepEqual(f.registrations,[],'no settings screen for a remote installation');
   dispose();
 });
@@ -350,4 +353,50 @@ test('27B: the diagnostic handler logs where it happened and keeps daemon-not-re
   assert.match(logs[0],/daemon-not-ready/);
   assert.match(logs[0],/桌面状态=stopped/);
   assert.ok(!logs[0].includes('\n'),'one log line per report');
+});
+
+test('G3-CCE-04: transient daemon-not-ready during restart window reports nothing before the grace threshold',async()=>{
+  let calls=0;
+  const f=fixture('desktop-local',{
+    status:()=>{calls+=1;return calls<=2?{serverId:'',status:'starting',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
+    identityRetryDelaysMs:[],identityRoundDelaysMs:[0,0,0],
+  });
+  const dispose=f.install('remote-host');
+  await new Promise(r=>setTimeout(r,200));
+  assert.equal(f.listeners.length,0);
+  assert.deepEqual(f.diagnostics.filter(d=>d.reason==='daemon-not-ready'),[],'two transient not-ready rounds must not emit cross-host diagnostic noise');
+  dispose();
+});
+
+test('G3-CCE-05: dispose cancels an active defaultSleep timer during identity retries',async()=>{
+  const activeTimers=new Set();
+  const origSet=globalThis.setTimeout;
+  const origClear=globalThis.clearTimeout;
+  globalThis.setTimeout=(fn,ms,...args)=>{
+    const handle=origSet(fn,ms,...args);
+    if(ms===60_000)activeTimers.add(handle);
+    return handle;
+  };
+  globalThis.clearTimeout=(handle)=>{
+    activeTimers.delete(handle);
+    return origClear(handle);
+  };
+  try{
+    const f=fixture('desktop-local',{status:()=>({serverId:'',status:'starting'}),identityRetryDelaysMs:[60_000],identityRoundDelaysMs:[0]});
+    delete f.surface.sleep;
+    const dispose=f.install('desktop-local');
+    await settled();await settled();
+    assert.equal(activeTimers.size,1,'defaultSleep timer should be pending before dispose');
+    dispose();
+    assert.equal(activeTimers.size,0,'dispose must clearTimeout the pending defaultSleep timer');
+  }finally{
+    globalThis.setTimeout=origSet;
+    globalThis.clearTimeout=origClear;
+  }
+});
+
+test('G3-CCE-05: desktopDiagnosticRpc bounds missingFields count and item length',()=>{
+  assert.equal(desktopDiagnosticRpc.input.safeParse({reason:'bridge-editor-missing',missingFields:['editor.listTargets'],detail:'ok'}).success,true);
+  assert.equal(desktopDiagnosticRpc.input.safeParse({reason:'bridge-editor-missing',missingFields:['x'.repeat(81)],detail:'too long item'}).success,false);
+  assert.equal(desktopDiagnosticRpc.input.safeParse({reason:'bridge-editor-missing',missingFields:Array.from({length:17},(_,i)=>`f${i}`),detail:'too many items'}).success,false);
 });
