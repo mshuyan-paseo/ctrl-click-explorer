@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-22`（派单 137-D：CCE-R46-01 五类扩展名文档对齐 + C1 舰队底线抬升 `>=0.22.2` + 母版门禁对齐）
+- 最后更新：`2026-12-22`（派单 139：CCE-R47-01 host-scope 测试时钟确定性改造，生产代码零改动）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -84,6 +84,7 @@
 - 验收场景与真实宿主契约：
   1. 身份经 client.paseo.hosts.list().self 与桌面桥 desktop_daemon_status 双确认；mismatch 完全静默。
   2. daemon-not-ready 仅 debug/info 级并持续重确认；持续桥失败保留设置页并恢复后接管，设置页不重复注册。
+  3. **测试时钟确定性（CCE-R47-01，派单 139，仅测试基础设施）**：`tests/host-scope.test.mjs` 的身份重确认用例不再依赖真实时钟固定等待——轮次调度与尝试超时（生产代码无注入点的两处真实 setTimeout）用 Node `mock.timers` 确定性推进（tick+flush）；「不应发生」断言先推进到可证明的足够晚虚拟时间点再判断，不因假时钟变成空断言。保留 G3-CCE-05 显式真实定时器用例原样，并新增 dispose 清理待触发轮次定时器的真实定时器追踪用例（`active` 标志会拦截已触发轮次，唯有直接追踪定时器才能观测清理契约）。生产代码零改动；变异验证（轮次上限常量、上报阈值 `===`→`>=`、dispose 移除 clearTimeout）三处均被对应用例捕获后还原。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/host-scope.test.mjs` :: `remote installation loaded first cannot handle desktop-local links`
@@ -92,6 +93,7 @@
   - `tests/host-scope.test.mjs` :: `G3-CCE-05: dispose cancels an active defaultSleep timer during identity retries`
   - `tests/host-scope.test.mjs` :: `G3-CCE-05: desktopDiagnosticRpc bounds missingFields count and item length`
   - `tests/host-scope.test.mjs` :: `a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery`
+  - `tests/host-scope.test.mjs` :: `CCE-R47-01: dispose clears a pending re-confirmation round timer`
   - `tests/ui-e2e/verify-ui.mjs` :: `设置屏真实渲染于 PageLayout 滚动壳体：编辑/保存成功提示像素可见`
 
 ### REQ-06：多分屏下提示不失声
@@ -136,6 +138,7 @@
 
 ## 需求变更记录
 
+- `2026-12-22`（派单 139，基线 dev `f8a9cd9` / v0.5.3，仅推 dev 不发版、不改版本号、不打 tag）：**CCE-R47-01 可选优化（仅测试基础设施，生产代码零改动）**——`tests/host-scope.test.mjs` 10 处真实时钟固定等待（80–500ms）改为 Node `mock.timers` 确定性推进（advanceUntil/advanceVirtual 驱动，tick 精确触发到期定时器、flush 排空 promise/immediate 链）；8 个用例的「不应发生」断言改为先推进到足够晚虚拟时间点（如 dispose 后再推进 400ms 虚拟时间、mismatch 后再推进 10 轮）再判断，并把模糊计数强化为精确计数（statusCalls===9/7/12/3、持续失败后追加轮次证明告警/诊断不重复）。保留 G3-CCE-05 真实定时器用例原样；新增 `CCE-R47-01: dispose clears a pending re-confirmation round timer` 真实定时器追踪用例补上轮次定时器清理的可观测契约（原套件对 dispose 移除 clearTimeout 变异不敏感，`active` 标志先行拦截）。变异验证三处全捕获：① IDENTITY_ROUND_DELAY_CAP_MS 60_000→6_000 → 27B 上限锁红；② persistentFailures `===`→`>=` → 持续失败不重复上报告警红；③ dispose 移除 clearTimeout(roundTimer) → 新用例红；验证后 gesture.ts 与基线零差异。耗时：改前单文件 4.72s/3.49s（内部 4174ms）→ 改后 1.24s/0.75s（内部 684/573ms）；人为 CPU 负载（半数核心满载）下连跑 5 次全部 31/31 通过（0.70–1.19s），负载不再放大。REQ-05 新增验收 3 并补绑 1 条。证据见 `artifacts/self-check-133/fix-139/`（不入 Git）。
 - `2026-12-22`（派单 137-D，基线 dev `a02be68` / v0.5.3，仅推 dev 不发版、不改版本号、不打 tag）：① **CCE-R46-01 五类扩展名文档对齐（先红后绿）**——OVERVIEW 确认清单补齐第五组 11 个扩展名（`.chm` `.xll` `.inf` `.sct` `.wsc` `.settingcontent-ms` `.diagcab` `.vb` `.ws` `.gadget` `.msu`）并把「四类」改为「五类」，`shared/executable.ts:3` 注释组数措辞同步为 five groups；新增 `tests/executable-docs.test.mjs` 4 条确定性断言把文档↔代码一致性锁死（清单全覆盖、第五组显式列出、组数与措辞一致、第五组行为与故意排除项锚）。旧文档 3 红（缺失项恰为该 11 项、组数 4≠5、措辞陈旧）/1 绿（行为锚，证实纯文档失真）→ 修后 4/4 全绿。**运行时行为零改动**：代码本就对第五组要求确认。② **C1 底线抬升**——`paseo-plugin.json` `requirements.paseo` `>=0.22.0` → `>=0.22.2`（手改，`sync-gates --apply` 不写清单），OVERVIEW:33 与 INSTALL:27 现时态叙述同步，历史条目原文保留。③ **母版对齐**——`sync-gates --apply` 同步 5 个门禁脚本 + release/release-selftest + `package.json paseoGates.sanitizers`。REQ-03 新增验收 4 并补绑 5 条，REQ-08 最近实测更新为 2026-12-22。证据见 `artifacts/self-check-133/fix-137d/`（不入 Git）。
 - `2026-12-21`（派单 120-D）：仅推 dev 不发版，根治 `audit-117-g3.md` §2.3 六项并定向同步共享门禁母版（`check-docs.mjs`、`check-log-sanitize.mjs`）。`G3-CCE-01`：先修正 `settings-structure.test.ts` 中失真 `useSettings` 替身（真实先 `null` 后推送非空 `saveError` 快照），再修复 `client/settings.tsx` 陈旧闭包遮蔽，渲染期以最新 `settings.saveError` 优先于冲突提示，补 `verify:ui` 真实浏览器回归。`G3-CCE-02`：SDK 精确对齐 `@getpaseo/plugin` `0.22.2` 并同步 lockfile，`requirements.paseo` 保持 `>=0.22.0`，同步 OVERVIEW/INSTALL/REQ-08 现时态叙述。`G3-CCE-03`：`shared/local-path.ts` 仅在解码前修剪外层空白，确保 `%20` 尾部空格被 `hasTrailingDotOrSpaceSegment` 准确拦截返回 `null`。`G3-CCE-04`：`client/gesture.ts` 为 `daemon-not-ready` 增加独立计数与 `NOT_READY_REPORT_ROUNDS = 3` 短宽限（更新两条相关旧测试断言至新契约）。`G3-CCE-05`：`defaultSleep` 支持 `AbortSignal` 并在 `dispose` 清理定时器，`desktopDiagnosticRpc` 为 `missingFields` 补齐长度与数量上限。`G3-CCE-06`：`index.server.ts` 移除过时 `SDK 0.21.2+` 注释。先红后绿（红基线 `artifacts/self-check-0222/fix-120-d/red-baseline.log`）。
 

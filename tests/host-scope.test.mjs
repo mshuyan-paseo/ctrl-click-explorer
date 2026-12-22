@@ -5,6 +5,30 @@ import contribute from '../index.server.ts';
 import {localDaemonIdentity} from '../client/identity.ts';
 import {desktopDiagnosticRpc} from '../shared/diagnostic.ts';
 const settled=()=>new Promise(r=>setImmediate(r));
+// ---------------------------------------------------------------------------
+// CCE-R47-01 (dispatch 139): deterministic clock for the re-confirmation loop.
+// gesture.ts schedules rounds and bounds each attempt with the REAL setTimeout
+// (there is no injection point for those two), so these tests advance Node's
+// mock clock instead of sleeping real time: `tick` fires exactly the timers that
+// are due, `flush` drains the promise/immediate chain between ticks. Negative
+// ("must never happen") assertions first advance to a provably late virtual
+// point — they never judge at an arbitrary real-time moment, and machine load
+// can no longer stretch or starve the loop. The G3-CCE-05 defaultSleep test
+// below deliberately keeps REAL timers and is unchanged.
+// ---------------------------------------------------------------------------
+const flush=async(n=4)=>{for(let i=0;i<n;i++)await settled();};
+async function advanceUntil(t,predicate,{maxTicks=400,stepMs=20,label='condition'}={}){
+  await flush();
+  for(let i=0;i<maxTicks;i++){
+    if(predicate())return;
+    t.mock.timers.tick(stepMs);
+    await flush();
+  }
+  assert.ok(predicate(),`advanceUntil: ${label} not reached within ${maxTicks*stepMs}ms virtual time`);
+}
+async function advanceVirtual(t,ticks,stepMs=20){
+  for(let i=0;i<ticks;i++){t.mock.timers.tick(stepMs);await flush();}
+}
 function fixture(desktopId='desktop-local',options={}){
   const listeners=[];const opens=[];const errors=[];const warns=[];const debugs=[];const sleeps=[];const diagnostics=[];const registrations=[];let statusCalls=0;
   const document={addEventListener(_n,h){listeners.push(h);},removeEventListener(_n,h){const i=listeners.indexOf(h);if(i>=0)listeners.splice(i,1);}};
@@ -91,12 +115,13 @@ test('a daemon that is still starting is retried until both ids are known and ma
 // 27B (26B §2): a failed round is never a permanent give-up. The startup window
 // (app before its managed daemon) must not disable the click takeover forever.
 
-test('a never-answering bridge stays in bounded rounds and is only reported as persistent after the threshold',async()=>{
+test('a never-answering bridge stays in bounded rounds and is only reported as persistent after the threshold',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   const f=fixture('desktop-local',{status:()=>new Promise(()=>{}),identityTimeoutMs:20,identityRetryDelaysMs:[0,0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:3});
   const dispose=f.install('desktop-local',()=>new Promise(()=>{}));
-  await new Promise(r=>setTimeout(r,500));
+  await advanceUntil(t,()=>f.warns.length===1,{label:'the persistent-failure warning'});
   assert.equal(f.listeners.length,0);
-  assert.ok(f.statusCalls>=9,'at least three bounded rounds of three attempts');
+  assert.equal(f.statusCalls,9,'exactly three bounded rounds of three attempts');
   assert.equal(f.warns.length,1,'one persistent-failure warning, not one per round');
   assert.match(f.warns[0],/未能确认本机宿主身份/);
   assert.equal(f.diagnostics.length,1);
@@ -104,16 +129,23 @@ test('a never-answering bridge stays in bounded rounds and is only reported as p
   assert.deepEqual(f.registrations,['settings:desktop-local'],'settings kept for a possibly-local persistent bridge failure');
   f.click();await settled();
   assert.equal(f.opens.length,0,'links stay with Paseo instead of being launched remotely');
+  // Advance well past the threshold: the bounded rounds keep going, but the
+  // warning and the diagnostic are never repeated (one report per installation).
+  await advanceUntil(t,()=>f.statusCalls>=18,{label:'three more bounded rounds'});
+  assert.equal(f.warns.length,1,'no repeated warning after the persistent report');
+  assert.equal(f.diagnostics.length,1,'no repeated diagnostic after the persistent report');
+  assert.equal(f.listeners.length,0,'a never-answering bridge never mounts');
   dispose();
 });
 
-test('a transient bridge failure recovers: re-confirmation mounts the takeover without a permanent disable',async()=>{
+test('a transient bridge failure recovers: re-confirmation mounts the takeover without a permanent disable',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   let calls=0;
   const f=fixture('desktop-local',{status:()=>{calls+=1;if(calls<=6)throw new Error('bridge busy during startup');return {serverId:'desktop-local'};},
     identityTimeoutMs:20,identityRetryDelaysMs:[0,0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:3});
   const dispose=f.install('desktop-local');
-  await new Promise(r=>setTimeout(r,400));
-  assert.equal(f.listeners.length,1,'the takeover mounts once the bridge recovers');
+  await advanceUntil(t,()=>f.listeners.length===1,{label:'the takeover mounts after recovery'});
+  assert.equal(f.statusCalls,7,'two failed rounds of three attempts, recovery on the first attempt of round three');
   assert.deepEqual(f.warns,[],'two failed rounds below the threshold never warn');
   assert.deepEqual(f.diagnostics.map(d=>d.reason),['bridge-editor-missing'],'no bridge-failed error was reported');
   f.click();await settled();
@@ -121,14 +153,16 @@ test('a transient bridge failure recovers: re-confirmation mounts the takeover w
   dispose();
 });
 
-test('a responsive bridge with a blank id is daemon-not-ready: informational, no error, mounts when the daemon is ready',async()=>{
+test('a responsive bridge with a blank id is daemon-not-ready: informational, no error, mounts when the daemon is ready',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   let calls=0;
   // With identityRetryDelaysMs:[0] each round makes 2 attempts; 6 blank answers
   // span 3 full rounds (meeting NOT_READY_REPORT_ROUNDS=3) before recovery on call 7.
   const f=fixture('desktop-local',{status:()=>{calls+=1;return calls<7?{serverId:'',status:'stopped',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
     identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],appInstanceId:'app-instance-1'});
   const dispose=f.install('desktop-local');
-  await new Promise(r=>setTimeout(r,300));
+  await advanceUntil(t,()=>f.listeners.length===1,{label:'mounted after the daemon became ready'});
+  assert.equal(f.statusCalls,7,'six blank answers span three rounds, recovery on call seven');
   assert.equal(f.listeners.length,1,'mounted after the daemon became ready');
   assert.deepEqual(f.warns,[],'the startup window is never an error');
   const notReady=f.diagnostics.filter(d=>d.reason==='daemon-not-ready');
@@ -141,10 +175,13 @@ test('a responsive bridge with a blank id is daemon-not-ready: informational, no
   dispose();
 });
 
-test('daemon-not-ready never escalates to an error or settings-only, however many rounds pass',async()=>{
+test('daemon-not-ready never escalates to an error or settings-only, however many rounds pass',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   const f=fixture('desktop-local',{status:()=>({serverId:'',status:'stopped'}),identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:2});
   const dispose=f.install('desktop-local');
-  await new Promise(r=>setTimeout(r,200));
+  // Six full not-ready rounds (one debug line each), far past the report threshold.
+  await advanceUntil(t,()=>f.debugs.length>=6,{label:'six bounded not-ready rounds'});
+  assert.equal(f.statusCalls,12,'six rounds of two attempts');
   assert.equal(f.listeners.length,0);
   assert.deepEqual(f.warns,[],'a stopped daemon is normal, not a failure');
   assert.deepEqual(f.diagnostics.map(d=>d.reason),['daemon-not-ready']);
@@ -152,16 +189,21 @@ test('daemon-not-ready never escalates to an error or settings-only, however man
   assert.ok(f.debugs.length>0,'waiting is visible at debug level');
   dispose();
   const callsAfterDispose=f.statusCalls;
-  await new Promise(r=>setTimeout(r,80));
+  // 400ms of virtual time: many rounds would have run had dispose not stopped the loop.
+  await advanceVirtual(t,20);
   assert.equal(f.statusCalls,callsAfterDispose,'dispose stops the re-confirmation loop');
 });
 
-test('a remote installation failing during the startup window stays debug-level and ends silent on mismatch',async()=>{
+test('a remote installation failing during the startup window stays debug-level and ends silent on mismatch',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   let calls=0;
   const f=fixture('desktop-local',{status:()=>{calls+=1;return calls<3?{serverId:'',status:'stopped',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
     identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0]});
   const dispose=f.install('remote-host');
-  await new Promise(r=>setTimeout(r,300));
+  await advanceUntil(t,()=>f.statusCalls>=3,{label:'the mismatch answer'});
+  // A confirmed mismatch is final: advance further and prove nothing else runs.
+  await advanceVirtual(t,10);
+  assert.equal(f.statusCalls,3,'a confirmed mismatch is never retried');
   assert.equal(f.listeners.length,0,'a remote installation never mounts');
   assert.deepEqual(f.warns,[],'no error for the startup window of a remote installation');
   assert.deepEqual(f.diagnostics,[],'transient startup window before mismatch emits zero cross-host noise');
@@ -169,12 +211,13 @@ test('a remote installation failing during the startup window stays debug-level 
   dispose();
 });
 
-test('a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery',async()=>{
+test('a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   let broken=true;
   const f=fixture('desktop-local',{status:()=>{if(broken)throw new Error('bridge gone');return {serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
     identityTimeoutMs:20,identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:2,appInstanceId:'app-instance-2'});
   const dispose=f.install('desktop-local');
-  await new Promise(r=>setTimeout(r,250));
+  await advanceUntil(t,()=>f.warns.length===1,{label:'the persistent-failure warning'});
   assert.equal(f.warns.length,1);
   assert.equal(f.diagnostics.length,1);
   assert.equal(f.diagnostics[0].reason,'desktop-bridge-failed');
@@ -183,17 +226,18 @@ test('a persistent desktop-bridge-failed keeps settings, reports once with where
   assert.ok(!/[A-Za-z]:[\\/]/.test(f.diagnostics[0].detail),'the report carries no path');
   assert.deepEqual(f.registrations,['settings:desktop-local']);
   broken=false;
-  await new Promise(r=>setTimeout(r,250));
+  await advanceUntil(t,()=>f.listeners.length===1,{label:'recovery mounts the takeover'});
   assert.equal(f.listeners.length,1,'recovery mounts the takeover even after the persistent report');
   assert.deepEqual(f.registrations,['settings:desktop-local','watch:desktop-local','ui:desktop-local'],'settings is never registered twice');
   dispose();
 });
 
-test('a persistent daemon-identity-failed warns and reports with desktop context, without settings or listener',async()=>{
+test('a persistent daemon-identity-failed warns and reports with desktop context, without settings or listener',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   const f=fixture('desktop-local',{status:()=>({serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'}),
     identityRetryDelaysMs:[0],identityRoundDelaysMs:[0,0,0],persistentReportRounds:2});
   const dispose=f.install('desktop-local',async()=>{throw new Error('host_offline');});
-  await new Promise(r=>setTimeout(r,250));
+  await advanceUntil(t,()=>f.warns.length===1,{label:'the persistent-failure warning'});
   assert.equal(f.listeners.length,0);
   assert.deepEqual(f.registrations,[]);
   assert.equal(f.warns.length,1);
@@ -355,14 +399,18 @@ test('27B: the diagnostic handler logs where it happened and keeps daemon-not-re
   assert.ok(!logs[0].includes('\n'),'one log line per report');
 });
 
-test('G3-CCE-04: transient daemon-not-ready during restart window reports nothing before the grace threshold',async()=>{
+test('G3-CCE-04: transient daemon-not-ready during restart window reports nothing before the grace threshold',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
   let calls=0;
   const f=fixture('desktop-local',{
     status:()=>{calls+=1;return calls<=2?{serverId:'',status:'starting',hostname:'DESKTOP-BOX'}:{serverId:'desktop-local',status:'running',hostname:'DESKTOP-BOX'};},
     identityRetryDelaysMs:[],identityRoundDelaysMs:[0,0,0],
   });
   const dispose=f.install('remote-host');
-  await new Promise(r=>setTimeout(r,200));
+  await advanceUntil(t,()=>f.statusCalls>=3,{label:'the mismatch answer'});
+  // Advance past the point where a third not-ready round would have reported.
+  await advanceVirtual(t,10);
+  assert.equal(f.statusCalls,3,'a confirmed mismatch is final');
   assert.equal(f.listeners.length,0);
   assert.deepEqual(f.diagnostics.filter(d=>d.reason==='daemon-not-ready'),[],'two transient not-ready rounds must not emit cross-host diagnostic noise');
   dispose();
@@ -399,4 +447,34 @@ test('G3-CCE-05: desktopDiagnosticRpc bounds missingFields count and item length
   assert.equal(desktopDiagnosticRpc.input.safeParse({reason:'bridge-editor-missing',missingFields:['editor.listTargets'],detail:'ok'}).success,true);
   assert.equal(desktopDiagnosticRpc.input.safeParse({reason:'bridge-editor-missing',missingFields:['x'.repeat(81)],detail:'too long item'}).success,false);
   assert.equal(desktopDiagnosticRpc.input.safeParse({reason:'bridge-editor-missing',missingFields:Array.from({length:17},(_,i)=>`f${i}`),detail:'too many items'}).success,false);
+});
+
+// CCE-R47-01 (dispatch 139): the `active` flag already stops a fired round from
+// doing anything, so only a direct timer-tracking test can observe the dispose
+// cleanup contract for the re-confirmation round timer (same real-timer style as
+// G3-CCE-05 above; deliberately NOT on the mock clock).
+test('CCE-R47-01: dispose clears a pending re-confirmation round timer',async()=>{
+  const activeTimers=new Set();
+  const origSet=globalThis.setTimeout;
+  const origClear=globalThis.clearTimeout;
+  globalThis.setTimeout=(fn,ms,...args)=>{
+    const handle=origSet(fn,ms,...args);
+    if(ms===15_000)activeTimers.add(handle);
+    return handle;
+  };
+  globalThis.clearTimeout=(handle)=>{
+    activeTimers.delete(handle);
+    return origClear(handle);
+  };
+  try{
+    const f=fixture('desktop-local',{status:()=>({serverId:'',status:'starting'}),identityRetryDelaysMs:[],identityRoundDelaysMs:[15_000]});
+    const dispose=f.install('desktop-local');
+    await settled();await settled();
+    assert.equal(activeTimers.size,1,'a round timer should be pending before dispose');
+    dispose();
+    assert.equal(activeTimers.size,0,'dispose must clearTimeout the pending round timer');
+  }finally{
+    globalThis.setTimeout=origSet;
+    globalThis.clearTimeout=origClear;
+  }
 });
