@@ -169,6 +169,57 @@ try {
     await page.evaluate(() => { window.fixture.setResolve(null); window.fixture.toasts = []; window.fixture.toastEmitter.emit(); });
   });
 
+  // D144-N (dispatch 144): shared private-text funnel at the real toast exits —
+  // Ctrl+click on a missing apostrophe/space path, then a real open RPC rejection
+  // carrying `Program Files (x86)`, an apostrophe path and `PGPASSWORD=…`.
+  await test('D144-N: 真实通知条对撇号/空格路径与 PGPASSWORD 前缀凭据脱敏，中文提示与失败原因像素可见', async () => {
+    await page.evaluate(() => {
+      window.fixture.toasts = [];
+      window.fixture.toastEmitter.emit();
+      window.fixture.setResolve((path) => path.includes('missing')
+        ? { exists: false, path: "C:\\Users\\O'Brien\\Private Docs\\Annual Report.txt", code: 'ENOENT' }
+        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' });
+    });
+    await msgLink('C:/work/missing.pdf').click({ modifiers: ['Control'] });
+    await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.includes('无法在文件管理器中定位')));
+    let toast = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((n) => n.textContent.includes('无法在文件管理器中定位'));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, height: r.height, width: r.width };
+    });
+    assert.ok(toast && toast.height > 0 && toast.width > 0, `missing-file toast pixels: ${JSON.stringify(toast)}`);
+    for (const marker of ['无法在文件管理器中定位', 'ENOENT', '~']) assert.ok(toast.text.includes(marker), `toast keeps ${marker}: ${toast.text}`);
+    for (const secret of ["O'Brien", 'Private Docs', 'Annual Report.txt', 'C:\\Users']) {
+      assert.ok(!toast.text.includes(secret), `missing-file toast must not leak ${secret}: ${toast.text}`);
+    }
+
+    await page.evaluate(() => {
+      window.fixture.toasts = [];
+      window.fixture.toastEmitter.emit();
+      window.fixture.setResolve(null);
+      window.fixture.setOpen(async () => {
+        throw new Error("failed to launch C:\\Program Files (x86)\\Secret App\\bin\\run.exe now; custom failure at 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; PGPASSWORD=syntheticPGPASS123 rejected");
+      });
+    });
+    await page.locator('article[data-message-id="m2"] a[href="C:/work/other.txt"]').click();
+    await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.includes('PGPASSWORD=[REDACTED]')));
+    toast = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((n) => n.textContent.includes('PGPASSWORD=[REDACTED]'));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, height: r.height, width: r.width };
+    });
+    assert.ok(toast && toast.height > 0 && toast.width > 0, `open-failure toast pixels: ${JSON.stringify(toast)}`);
+    for (const marker of ['无法用系统默认程序打开', 'failed to launch', 'custom failure at', 'rejected', 'PGPASSWORD=[REDACTED]', '[路径已隐藏]']) {
+      assert.ok(toast.text.includes(marker), `open-failure toast keeps ${marker}: ${toast.text}`);
+    }
+    for (const secret of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'syntheticPGPASS123', 'C:\\']) {
+      assert.ok(!toast.text.includes(secret), `open-failure toast must not leak ${secret}: ${toast.text}`);
+    }
+    await page.evaluate(() => { window.fixture.setOpen(null); window.fixture.toasts = []; window.fixture.toastEmitter.emit(); });
+  });
+
   await test('打开中重复点击同链接被吞（双击），点击其他链接交还宿主', async () => {
     await page.evaluate(() => window.fixture.setResolveDelay(600));
     const opensBefore = (await state()).opens.length;

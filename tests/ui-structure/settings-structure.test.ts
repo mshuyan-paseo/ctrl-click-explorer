@@ -168,6 +168,24 @@ test("a plain save conflict keeps the generic retry hint", async () => {
   await unmountStructure(renderer);
 });
 
+test("D144-CE-05: a host saveError with private paths and a prefixed credential is funneled, reason kept", async () => {
+  resetHarness();
+  const raw = "保存失败：failed to write C:\\Users\\O'Brien\\Private Docs\\Annual Report.txt; PGPASSWORD=syntheticPGPASS123 rejected";
+  harness.settingsOverride = ready({ mappings: [] }, { saveError: raw });
+  const renderer = await renderStructure(h(PathMappingSettings, props));
+  try {
+    const hint = String(renderer.root.findByProps({ label: "保存映射" }).props.hint);
+    for (const marker of ['保存失败', 'failed to write', 'rejected', 'PGPASSWORD=[REDACTED]']) {
+      assert.ok(hint.includes(marker), `hint keeps ${marker}: ${hint}`);
+    }
+    for (const secret of ["O'Brien", 'Private Docs', 'Annual Report.txt', 'syntheticPGPASS123', 'C:\\Users']) {
+      assert.ok(!hint.includes(secret), `settings hint must not leak ${secret}: ${hint}`);
+    }
+  } finally {
+    await unmountStructure(renderer);
+  }
+});
+
 test("compact render: structure identical (screen does not branch on layout)", async () => {
   resetHarness();
   harness.settingsOverride = ready({ mappings: fullMappings });

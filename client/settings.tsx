@@ -8,6 +8,7 @@ import {
   type MappingRowErrors,
   type PathMapping,
 } from "../shared/path-mapping.ts";
+import { sanitizeUiError } from "../shared/ui-error.ts";
 
 type Row = PathMapping & { key: number };
 
@@ -70,11 +71,15 @@ export function PathMappingSettings(_props: PluginSurfaceProps) {
     // from the latest snapshot during render so real host errors always win.
     setFeedback(saved ? { kind: "saved" } : { kind: "failed" });
   };
+  // Host saveError is external text (may carry paths/credentials): funnel it
+  // through the shared authority at render. Local validation/conflict prose is
+  // this plugin's own fixed Chinese and stays untouched.
+  const safeSaveError = settings.saveError ? sanitizeUiError(settings.saveError) : undefined;
   const saveHint =
     feedback.kind === "validation" ? "有映射需要修改，未保存。"
     : feedback.kind === "saved" ? "已保存，立即生效。"
-    : feedback.kind === "failed" ? (settings.saveError || "未保存：设置已在别处修改，请重新读取后再试。")
-    : settings.saveError || undefined;
+    : feedback.kind === "failed" ? (safeSaveError || "未保存：设置已在别处修改，请重新读取后再试。")
+    : safeSaveError || undefined;
 
   return (
     <SettingsSection title="Linux 路径映射">

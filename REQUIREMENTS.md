@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-22`（派单 139：CCE-R47-01 host-scope 测试时钟确定性改造，生产代码零改动）
+- 最后更新：`2026-12-23`（派单 144：接入共享私有文本脱敏模块，关闭 CCE-Z2-01）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -107,17 +107,26 @@
   - `tests/ui-structure/toast-bridge.test.ts` :: `a closed split pane never silences the remaining toast bridge`
   - `tests/ui-e2e/verify-ui.mjs` :: `本机不存在：普通点击回放交还宿主；Ctrl+点击中文错误提示像素可见`
 
-### REQ-07：服务端错误日志单行限长脱敏
+### REQ-07：服务端日志与界面错误统一走共享私有文本脱敏漏斗
 - 状态：`active`
-- 来源：用户原始指令（2026-12-20 派单 51-D G4-05，依据 r1-audit-G4.md）。
-- 原始需求：用户/维护者查看插件日志时，RPC 失败与映射读取告警应为单行、长度受限、保留诊断前缀，且不含 Bearer/api_key/token/URL 密码等凭据明文。
+- 来源：用户原始指令（2026-12-20 派单 51-D G4-05，依据 r1-audit-G4.md）＋ 2026-12-23 派单 144（CCE-Z2-01 必修：接入共享模块并补齐 UI 出口）。
+- 原始需求：用户/维护者查看插件日志或界面错误提示时，RPC 失败、映射读取告警、桌面桥诊断与无法打开/定位的提示应为单行或原有分行结构、长度受限、保留诊断前缀与失败原因，且不含绝对路径（含空格、撇号、括号 `Program Files (x86)`）、邮箱地址、凭据明文（Bearer/Basic、URL userinfo、常见令牌前缀、单双引号/JSON 键值及 `PGPASSWORD` 等无分隔符前缀键名）。全部路径/凭据/邮箱规则唯一来自 `shared/private-text-redaction.ts`（母版同步副本）；本仓不再自带路径或凭据正则。
 - 验收场景与真实宿主契约：
-  1. 超长 input.path（10000 字符）与含凭据模式的错误经 traceErrors 输出单行 <=800 字符、保留 `[rpc] ... fail` 前缀、零凭据明文。
-  2. pathMappingsWatch 失败告警与桌面桥诊断日志同样经统一脱敏。
+  1. 日志漏斗 `sanitizeLogLine` 先把 `\r\n` 折成 ` ⏎ `，再委托共享 `redactPrivateText`（mode `all`、`redactEmails:true`、上限 800、截断标记 `…[truncated]` 计入上限）：超长中性诊断截到 <=800 且保留 `[rpc] ... fail` 前缀与 marker；超长 `input.path` 由共享路径扫描整段隐藏（保留前缀与失败原因）；零路径残片、零邮箱、零凭据明文。
+  2. `traceErrors` 的 resolve/open 两处 RPC 失败告警、`pathMappingsWatch` 的 read/push 失败告警、`desktopDiagnosticRpc` 的结构化诊断日志以及 toast bridge 无桥时的 `console.warn` 兜底全部经同一日志漏斗；诊断前缀 `[rpc] label fail`、`[path-mappings] ... fail`、`[ctrl-click-explorer]` 与失败原因/错误码保留。
+  3. 界面出口：`client/gesture.ts` 的 Ctrl+点击不存在与打开失败两处 `showError`、`client/toast.tsx` 的 host `api.error` 与无桥 console 兜底、`client/settings.tsx` 的宿主 `saveError` 提示全部经 `shared/ui-error.ts` 的 `sanitizeUiError`（共享 mode `all`、`redactEmails:true`，保留占位 `[路径已隐藏]`/`~`/`[REDACTED]`）。保留原有 `标题\ndetail` 换行、`无法在文件管理器中定位`/`无法用系统默认程序打开` 固定文案、错误码（`ENOENT`/`EACCES`）与失败原因；设置页/映射的功能性路径值和本地固定校验文案不入脱敏。可执行文件确认框展示“将用系统默认程序打开可执行文件”的程序路径是审计明确的显式功能例外，保持原样。
+  4. D144 端到端回归：分别从真实 RPC + `contribute()` 日志出口、真实 `installClickExplorer` 的 `showError`、真实 toast bridge（host API 与无桥 console）、真实设置屏渲染触发带空格/撇号/`Program Files (x86)` 路径、`PGPASSWORD=<值>` 前缀凭据；最终日志行/界面文字零哨兵残留，失败原因与占位符保留，二次漏斗幂等。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/log-sanitize.test.mjs` :: `sanitizeLogLine redacts Bearer`
   - `tests/log-sanitize.test.mjs` :: `traceErrors logs a single bounded redacted line`
+  - `tests/log-sanitize.test.mjs` :: `G4-05 sanitizeLogLine truncates a 10000-char value to <=800 with a marker and keeps the prefix`
+  - `tests/redaction-regression.test.mjs` :: `D144-CE-01: real RPC failure logs hide spaced/apostrophe paths and prefixed credentials but keep the reason`
+  - `tests/redaction-regression.test.mjs` :: `D144-CE-02: Ctrl+click missing-file toast hides an apostrophe path with spaces and keeps ENOENT`
+  - `tests/redaction-regression.test.mjs` :: `D144-CE-03: open-failure toast hides spaced/apostrophe paths and a PGPASSWORD value but keeps the failure reason`
+  - `tests/ui-structure/toast-bridge.test.ts` :: `D144-CE-04: the toast bridge funnels raw paths and prefixed credentials before both exits`
+  - `tests/ui-structure/settings-structure.test.ts` :: `D144-CE-05: a host saveError with private paths and a prefixed credential is funneled, reason kept`
+  - `tests/ui-e2e/verify-ui.mjs` :: `D144-N: 真实通知条对撇号/空格路径与 PGPASSWORD 前缀凭据脱敏，中文提示与失败原因像素可见`
 
 ### REQ-08：文档现时态 SDK 版本与代码一致
 - 状态：`active`
@@ -138,6 +147,7 @@
 
 ## 需求变更记录
 
+- `2026-12-23`（派单 144，基线 dev `c27cf11`，仅推 dev 不发版、不改版本号、不打 tag）：**CCE-Z2-01 根治＋接入共享私有文本脱敏**——新增 `shared/private-text-redaction.ts`（sync-gates 母版同步，唯一路径/凭据/邮箱权威）与 `shared/ui-error.ts` 的 `sanitizeUiError`；`server/log-sanitize.ts` 删除本仓 Bearer/Basic/键值/URL 正则，仅保留折行 ` ⏎ `、800 上限与 `…[truncated]` 标记，redact+截断委托共享；`client/gesture.ts` 两处 `showError`、`client/toast.tsx` host toast 与无桥 `console.warn`、`client/settings.tsx` 宿主 `saveError` 全部接入共享漏斗。可执行确认框程序路径保持原样作为显式功能例外。同步门禁脚本/向量夹具；`package.json paseoGates.sanitizers` 仍为 `["sanitizeLogLine"]`（唯一声明项由收紧后的 M03 直接执行哨兵证明 path/email/credential 均不泄漏，无需放宽或新增声明）。新增 D144-CE-01..05 端到端回归（真实日志出口、真实手势 showError、toast bridge、设置屏渲染），先红后绿：旧实现 3 条单元 + 2 条 UI 结构红（含 UI 原样输出 `C:\Users\O'Brien\...` 与 `PGPASSWORD=syntheticPGPASS123`）→ 修后单测/结构全绿，真实无头浏览器 15/15（新增 D144-N 通知条对撇号/空格路径与 PGPASSWORD 凭据的像素与零泄漏断言；宿主编译器拒绝 client 引入 server-only 模块后，日志行实现下沉到 `shared/ui-error.ts` 的 `sanitizeUiLogLine`，`server/log-sanitize.ts` 仅保留薄委托）；既有 G4-05 URL userinfo 断言按共享更严格的整段 userinfo 遮罩更新（不再保留用户名），超长截断用例改用中性重复词以真实触发 800 截断。证据见 `artifacts/self-check-133/fix-144/`。
 - `2026-12-22`（派单 139，基线 dev `f8a9cd9` / v0.5.3，仅推 dev 不发版、不改版本号、不打 tag）：**CCE-R47-01 可选优化（仅测试基础设施，生产代码零改动）**——`tests/host-scope.test.mjs` 10 处真实时钟固定等待（80–500ms）改为 Node `mock.timers` 确定性推进（advanceUntil/advanceVirtual 驱动，tick 精确触发到期定时器、flush 排空 promise/immediate 链）；8 个用例的「不应发生」断言改为先推进到足够晚虚拟时间点（如 dispose 后再推进 400ms 虚拟时间、mismatch 后再推进 10 轮）再判断，并把模糊计数强化为精确计数（statusCalls===9/7/12/3、持续失败后追加轮次证明告警/诊断不重复）。保留 G3-CCE-05 真实定时器用例原样；新增 `CCE-R47-01: dispose clears a pending re-confirmation round timer` 真实定时器追踪用例补上轮次定时器清理的可观测契约（原套件对 dispose 移除 clearTimeout 变异不敏感，`active` 标志先行拦截）。变异验证三处全捕获：① IDENTITY_ROUND_DELAY_CAP_MS 60_000→6_000 → 27B 上限锁红；② persistentFailures `===`→`>=` → 持续失败不重复上报告警红；③ dispose 移除 clearTimeout(roundTimer) → 新用例红；验证后 gesture.ts 与基线零差异。耗时：改前单文件 4.72s/3.49s（内部 4174ms）→ 改后 1.24s/0.75s（内部 684/573ms）；人为 CPU 负载（半数核心满载）下连跑 5 次全部 31/31 通过（0.70–1.19s），负载不再放大。REQ-05 新增验收 3 并补绑 1 条。证据见 `artifacts/self-check-133/fix-139/`（不入 Git）。
 - `2026-12-22`（派单 137-D，基线 dev `a02be68` / v0.5.3，仅推 dev 不发版、不改版本号、不打 tag）：① **CCE-R46-01 五类扩展名文档对齐（先红后绿）**——OVERVIEW 确认清单补齐第五组 11 个扩展名（`.chm` `.xll` `.inf` `.sct` `.wsc` `.settingcontent-ms` `.diagcab` `.vb` `.ws` `.gadget` `.msu`）并把「四类」改为「五类」，`shared/executable.ts:3` 注释组数措辞同步为 five groups；新增 `tests/executable-docs.test.mjs` 4 条确定性断言把文档↔代码一致性锁死（清单全覆盖、第五组显式列出、组数与措辞一致、第五组行为与故意排除项锚）。旧文档 3 红（缺失项恰为该 11 项、组数 4≠5、措辞陈旧）/1 绿（行为锚，证实纯文档失真）→ 修后 4/4 全绿。**运行时行为零改动**：代码本就对第五组要求确认。② **C1 底线抬升**——`paseo-plugin.json` `requirements.paseo` `>=0.22.0` → `>=0.22.2`（手改，`sync-gates --apply` 不写清单），OVERVIEW:33 与 INSTALL:27 现时态叙述同步，历史条目原文保留。③ **母版对齐**——`sync-gates --apply` 同步 5 个门禁脚本 + release/release-selftest + `package.json paseoGates.sanitizers`。REQ-03 新增验收 4 并补绑 5 条，REQ-08 最近实测更新为 2026-12-22。证据见 `artifacts/self-check-133/fix-137d/`（不入 Git）。
 - `2026-12-21`（派单 120-D）：仅推 dev 不发版，根治 `audit-117-g3.md` §2.3 六项并定向同步共享门禁母版（`check-docs.mjs`、`check-log-sanitize.mjs`）。`G3-CCE-01`：先修正 `settings-structure.test.ts` 中失真 `useSettings` 替身（真实先 `null` 后推送非空 `saveError` 快照），再修复 `client/settings.tsx` 陈旧闭包遮蔽，渲染期以最新 `settings.saveError` 优先于冲突提示，补 `verify:ui` 真实浏览器回归。`G3-CCE-02`：SDK 精确对齐 `@getpaseo/plugin` `0.22.2` 并同步 lockfile，`requirements.paseo` 保持 `>=0.22.0`，同步 OVERVIEW/INSTALL/REQ-08 现时态叙述。`G3-CCE-03`：`shared/local-path.ts` 仅在解码前修剪外层空白，确保 `%20` 尾部空格被 `hasTrailingDotOrSpaceSegment` 准确拦截返回 `null`。`G3-CCE-04`：`client/gesture.ts` 为 `daemon-not-ready` 增加独立计数与 `NOT_READY_REPORT_ROUNDS = 3` 短宽限（更新两条相关旧测试断言至新契约）。`G3-CCE-05`：`defaultSleep` 支持 `AbortSignal` 并在 `dispose` 清理定时器，`desktopDiagnosticRpc` 为 `missingFields` 补齐长度与数量上限。`G3-CCE-06`：`index.server.ts` 移除过时 `SDK 0.21.2+` 注释。先红后绿（红基线 `artifacts/self-check-0222/fix-120-d/red-baseline.log`）。

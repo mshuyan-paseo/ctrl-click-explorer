@@ -3,6 +3,7 @@ import { parseLinkTarget } from "../shared/local-path.ts";
 import { isExecutablePath } from "../shared/executable.ts";
 import type { DesktopDiagnostic } from "../shared/diagnostic.ts";
 import type { PathMapping } from "../shared/path-mapping.ts";
+import { sanitizeUiError } from "../shared/ui-error.ts";
 
 export type ResolvedPath =
   | { exists: true; path: string; directory: string; kind: "directory" | "file" }
@@ -348,7 +349,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         return;
       }
       const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${resolved.path}；如果本机位置不同，请在设置中调整映射。` : "";
-      showError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`);
+      showError(sanitizeUiError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`));
       return;
     }
     if (event.ctrlKey) {
@@ -396,7 +397,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);
         const origin = target.linuxPath ? `\n\n链接中的 Linux 路径 ${target.linuxPath} 按“Linux 路径映射”设置换算为 ${target.path}；如果本机位置不同，请在设置中调整映射。` : "";
-        showError(`无法用系统默认程序打开\n${reason}${origin}`);
+        showError(sanitizeUiError(`无法用系统默认程序打开\n${reason}${origin}`));
       } finally { busy = false; inFlight = null; }
     })();
   };

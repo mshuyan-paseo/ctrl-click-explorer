@@ -1,25 +1,22 @@
 /**
- * fix-51d G4-05 — unified single-line, length-bounded, credential-redacted server
- * log helper. Every server error/warn line that may carry a user path or a raw
- * error message goes through this so logs stay single-line, bounded, and free of
- * credential plaintext (Bearer / api_key= / token= / URL user:pass@).
+ * Unified single-line, length-bounded server log helper (fix-51d G4-05, rewired
+ * to the shared private-text authority by dispatch 144-N).
+ *
+ * Every server error/warn line that may carry a user path, an email address, a raw
+ * error message or credential material goes through this so logs stay single-line,
+ * bounded, and free of private paths / credential plaintext. All path, credential
+ * and email rules live in `shared/private-text-redaction.ts` (synced from the fleet
+ * master template); the folding + 800-char limit + `…[truncated]` implementation
+ * lives in `shared/ui-error.ts` (`sanitizeUiLogLine`) because the host compiler
+ * forbids the client bundle from importing server-only modules. This server module
+ * stays the server-facing name and delegates to it.
  */
+import { MAX_LOG_LINE, sanitizeUiLogLine } from "../shared/ui-error.ts";
 
 /** Maximum total length of a sanitized log line (including the truncation marker). */
-export const MAX_LOG_LINE = 800;
-const TRUNCATION_MARKER = '…[truncated]';
+export { MAX_LOG_LINE };
 
-const SECRET_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]'],
-  [/\bBasic\s+[A-Za-z0-9+/=]+/gi, 'Basic [REDACTED]'],
-  [/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?token|client[_-]?secret|auth[_-]?token|token|secret|password|passwd|authorization)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1=[REDACTED]'],
-  [/([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)[^/\s@]+@/gi, '$1[REDACTED]@'],
-];
-
-/** Collapse newlines, redact credential patterns, and bound the line to MAX_LOG_LINE. */
+/** Collapse newlines, then delegate path/credential/email redaction and the strict cap to the shared module. */
 export function sanitizeLogLine(value: string): string {
-  let line = String(value).replace(/[\r\n]+/g, ' ⏎ ');
-  for (const [pattern, replacement] of SECRET_PATTERNS) line = line.replace(pattern, replacement);
-  if (line.length > MAX_LOG_LINE) line = line.slice(0, MAX_LOG_LINE - TRUNCATION_MARKER.length) + TRUNCATION_MARKER;
-  return line;
+  return sanitizeUiLogLine(value);
 }

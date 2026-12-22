@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useToast, type ToastApi } from "@getpaseo/plugin/client/ui";
+import { sanitizeUiError, sanitizeUiLogLine } from "../shared/ui-error.ts";
 
 export type ToastBridge = {
   /** A component that renders nothing and captures the host toast API while mounted. */
@@ -38,10 +39,14 @@ export function createToastBridge(): ToastBridge {
   return {
     ToastBridge,
     show: (message) => {
+      // The bridge is a display/log exit of its own: callers may hand it raw
+      // diagnostics (gesture.ts already funnels its notices; this second pass is
+      // idempotent and also protects direct callers and the no-bridge fallback).
+      const safe = sanitizeUiError(String(message));
       // Oldest mounted tab first: stable while panes open and close.
       const [first] = entries;
-      if (first) first.api.error(message);
-      else console.warn(`[ctrl-click-explorer] ${message}`);
+      if (first) first.api.error(safe);
+      else console.warn(sanitizeUiLogLine(`[ctrl-click-explorer] ${safe}`));
     },
   };
 }

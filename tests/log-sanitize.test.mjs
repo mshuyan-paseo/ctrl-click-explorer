@@ -25,14 +25,20 @@ test('G4-05 sanitizeLogLine redacts Bearer / api_key= / token= / URL user:pass@'
   assert.match(kv, /token=\[REDACTED\]/);
   const url = sanitizeLogLine('clone https://user:supersecretpw@github.com/x/y.git failed');
   assert.ok(!url.includes('supersecretpw'), 'URL password must be redacted');
-  assert.match(url, /user:\[REDACTED\]@github\.com/);
+  // Dispatch 144-N: the shared authority hides the whole URL userinfo (username
+  // included) as [REDACTED]@host; the host/path stay readable for diagnostics.
+  assert.ok(!url.includes('user:'), 'URL username must not survive');
+  assert.match(url, /https:\/\/\[REDACTED\]@github\.com\/x\/y\.git failed/);
 });
 
 test('G4-05 sanitizeLogLine truncates a 10000-char value to <=800 with a marker and keeps the prefix', () => {
-  const long = '[rpc] resolve fail E:\\' + 'x'.repeat(10000) + ' :: boom';
+  // Dispatch 144-N: a drive path is now removed by the shared path scanner before
+  // the cap, so the truncation contract is exercised with neutral (non-path,
+  // non-secret) repeated words that survive redaction.
+  const long = '[rpc] resolve fail ' + 'neutral '.repeat(1300) + ' :: boom';
   const out = sanitizeLogLine(long);
   assert.ok(out.length <= MAX_LOG_LINE, `length ${out.length} must be <= ${MAX_LOG_LINE}`);
-  assert.ok(out.startsWith('[rpc] resolve fail E:\\'), 'diagnostic prefix preserved');
+  assert.ok(out.startsWith('[rpc] resolve fail neutral neutral'), 'diagnostic prefix preserved');
   assert.match(out, /\[truncated\]$/, 'truncation marker appended');
 });
 

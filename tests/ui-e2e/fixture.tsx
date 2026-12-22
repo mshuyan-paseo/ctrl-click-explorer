@@ -47,6 +47,8 @@ const controls = {
   reveals: [] as any[],
   diagnostics: [] as any[],
   resolveImpl: ((path: string) => any) | null,
+  /** D144-N: optional openLocalPath failure injection (reject like the real RPC). */
+  openImpl: ((path: string) => any) | null,
   resolveDelayMs: 0,
   dialog: null as DialogRequest | null,
   dialogEmitter: makeEmitter(),
@@ -123,6 +125,7 @@ const client = {
   rpc: async (contract: { name: string }, input: any) => {
     fixture.rpcCalls.push({ name: contract.name, input });
     if (contract.name === openLocalPath.name) {
+      if (f.openImpl) await f.openImpl(input.path);
       f.opens.push({ path: input.path, confirmed: input.confirmed === true });
       return {};
     }
@@ -179,6 +182,7 @@ fixture.settingsEmitter.subscribe(() => {
 fixture.openSettings = () => { f.settingsOpen = true; f.uiEmitter.emit(); };
 fixture.closeSettings = () => { f.settingsOpen = false; f.uiEmitter.emit(); };
 fixture.setResolve = (impl: ((path: string) => any) | null) => { f.resolveImpl = impl; };
+fixture.setOpen = (impl: ((path: string) => any) | null) => { f.openImpl = impl; };
 fixture.setResolveDelay = (ms: number) => { f.resolveDelayMs = ms; };
 fixture.emitMappings = emitMappings;
 
