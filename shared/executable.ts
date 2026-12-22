@@ -1,6 +1,9 @@
 /**
  * Extensions that execute code when the default handler opens them. Kept as a
- * conservative list in four groups so it stays easy to audit:
+ * conservative list in five groups so it stays easy to audit (CCE-R46-01: the
+ * comment used to under-count the groups while already listing five bullets, and
+ * OVERVIEW.md omitted the shell-registered group below entirely; doc and code now
+ * agree on five, locked by tests/executable-docs.test.mjs):
  * - Windows programs, scripts and shell commands: exe, bat, cmd, com, cpl,
  *   hta, js, jse, lnk, msc, msi, msp, pif, ps1, psm1, reg, scr, scf, url,
  *   vbe, vbs, wsb, wsf, wsh.

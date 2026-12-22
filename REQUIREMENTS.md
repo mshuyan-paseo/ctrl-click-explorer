@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-21`
+- 最后更新：`2026-12-22`（派单 137-D：CCE-R46-01 五类扩展名文档对齐 + C1 舰队底线抬升 `>=0.22.2` + 母版门禁对齐）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -45,12 +45,18 @@
   1. 清单内扩展名（含无主名 dotfile、尾随点空格剥离后）触发确认；取消不打开。
   2. 服务端对未携带 confirmed 的可执行打开拒绝；ADS 流后缀/尾随点空格段在解析与服务端双层拒绝。
   3. 真实浏览器中点击 `.exe` 夹具链接弹出真实 DOM 确认框（像素高度 > 0），真实点击「取消」零启动、再点「打开」携带 `confirmed: true`。
+  4. **确认清单文档与代码一致（CCE-R46-01，派单 137-D）**：`shared/executable.ts` 的保守清单实为**五组**（Windows 程序/脚本/shell 命令、解释型脚本、安装包、其他 shell 注册格式、宏 Office 文档），OVERVIEW 必须逐项列出代码集合中的**每一个**扩展名并按同样组数分组，措辞统一为「五类 / five groups」。此前 OVERVIEW 称「四类」且全仓 `*.md` 零提及第五组 11 项（`.chm` `.xll` `.inf` `.sct` `.wsc` `.settingcontent-ms` `.diagcab` `.vb` `.ws` `.gadget` `.msu`），代码注释亦低估组数——代码更保守（多确认）无功能/安全缺陷，但会误导按文档做的审计。现由确定性单测锁定「文档↔代码清单一致 + 组数一致 + 第五组确实触发确认（含大小写/尾随点/尾随空格变体）+ 故意不列入的格式仍不确认」。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/gesture.test.mjs` :: `executables ask first and a cancel never launches anything`
   - `tests/open.test.mjs` :: `an executable file is opened only with the confirmation flag`
   - `tests/ads-stream.test.mjs` :: `parseLinkTarget rejects every ADS stream suffix after the drive prefix`
   - `tests/ui-e2e/verify-ui.mjs` :: `.exe 夹具：确认框真实像素可见`
+  - `tests/executable-docs.test.mjs` :: `CCE-R46-01: OVERVIEW lists every executable extension in the code set`
+  - `tests/executable-docs.test.mjs` :: `CCE-R46-01: the fifth group (11 shell-registered formats) is documented explicitly`
+  - `tests/executable-docs.test.mjs` :: `CCE-R46-01: the confirmation list is five groups in both OVERVIEW and the code comment`
+  - `tests/executable-docs.test.mjs` :: `CCE-R46-01 anchor: the fifth group really triggers confirmation (behaviour, not just docs)`
+  - `tests/gesture.test.mjs` :: `help files, Excel add-ins, setup scripts and script components need confirmation too`
 
 ### REQ-04：Linux 路径按设置映射且仅作用于消息区
 - 状态：`active`
@@ -118,7 +124,7 @@
 - 验收场景与真实宿主契约：
   1. OVERVIEW 首段与 INSTALL 的 SDK 叙述为 0.22.2；v0.5.0/v0.5.2 历史条目不改。
 - 验证级别：`manual-only`
-- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-21 派单 120-D 人工核对 OVERVIEW.md:32 / INSTALL.md:27 与 package.json devDependency 一致（0.22.2），历史条目保留）。
+- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-22 派单 137-D 人工核对 OVERVIEW.md:33 / INSTALL.md:27 与 package.json devDependency 一致（0.22.2），清单底线已抬升 `>=0.22.2` 并与 OVERVIEW/INSTALL 现时态叙述一致，历史条目保留）。
 - 无法自动化的具体原因：文档现时态叙述与历史条目的区分属语义核对，确定性脚本门禁（check-requirements）校验结构而非文档措辞。
 
 ## 非目标与显式取舍
@@ -130,6 +136,7 @@
 
 ## 需求变更记录
 
+- `2026-12-22`（派单 137-D，基线 dev `a02be68` / v0.5.3，仅推 dev 不发版、不改版本号、不打 tag）：① **CCE-R46-01 五类扩展名文档对齐（先红后绿）**——OVERVIEW 确认清单补齐第五组 11 个扩展名（`.chm` `.xll` `.inf` `.sct` `.wsc` `.settingcontent-ms` `.diagcab` `.vb` `.ws` `.gadget` `.msu`）并把「四类」改为「五类」，`shared/executable.ts:3` 注释组数措辞同步为 five groups；新增 `tests/executable-docs.test.mjs` 4 条确定性断言把文档↔代码一致性锁死（清单全覆盖、第五组显式列出、组数与措辞一致、第五组行为与故意排除项锚）。旧文档 3 红（缺失项恰为该 11 项、组数 4≠5、措辞陈旧）/1 绿（行为锚，证实纯文档失真）→ 修后 4/4 全绿。**运行时行为零改动**：代码本就对第五组要求确认。② **C1 底线抬升**——`paseo-plugin.json` `requirements.paseo` `>=0.22.0` → `>=0.22.2`（手改，`sync-gates --apply` 不写清单），OVERVIEW:33 与 INSTALL:27 现时态叙述同步，历史条目原文保留。③ **母版对齐**——`sync-gates --apply` 同步 5 个门禁脚本 + release/release-selftest + `package.json paseoGates.sanitizers`。REQ-03 新增验收 4 并补绑 5 条，REQ-08 最近实测更新为 2026-12-22。证据见 `artifacts/self-check-133/fix-137d/`（不入 Git）。
 - `2026-12-21`（派单 120-D）：仅推 dev 不发版，根治 `audit-117-g3.md` §2.3 六项并定向同步共享门禁母版（`check-docs.mjs`、`check-log-sanitize.mjs`）。`G3-CCE-01`：先修正 `settings-structure.test.ts` 中失真 `useSettings` 替身（真实先 `null` 后推送非空 `saveError` 快照），再修复 `client/settings.tsx` 陈旧闭包遮蔽，渲染期以最新 `settings.saveError` 优先于冲突提示，补 `verify:ui` 真实浏览器回归。`G3-CCE-02`：SDK 精确对齐 `@getpaseo/plugin` `0.22.2` 并同步 lockfile，`requirements.paseo` 保持 `>=0.22.0`，同步 OVERVIEW/INSTALL/REQ-08 现时态叙述。`G3-CCE-03`：`shared/local-path.ts` 仅在解码前修剪外层空白，确保 `%20` 尾部空格被 `hasTrailingDotOrSpaceSegment` 准确拦截返回 `null`。`G3-CCE-04`：`client/gesture.ts` 为 `daemon-not-ready` 增加独立计数与 `NOT_READY_REPORT_ROUNDS = 3` 短宽限（更新两条相关旧测试断言至新契约）。`G3-CCE-05`：`defaultSleep` 支持 `AbortSignal` 并在 `dispose` 清理定时器，`desktopDiagnosticRpc` 为 `missingFields` 补齐长度与数量上限。`G3-CCE-06`：`index.server.ts` 移除过时 `SDK 0.21.2+` 注释。先红后绿（红基线 `artifacts/self-check-0222/fix-120-d/red-baseline.log`）。
 
 - `2026-12-20`：派单 82-C（R26 共享门禁 U0–U5 升级）：按 U1 为命中 UI 词且仓内已有真实浏览器 E2E 的 active/auto 条目如实补绑 real 绑定——REQ-05（验收含「设置页」保留/不重复注册）补绑 `tests/ui-e2e/verify-ui.mjs` 设置屏 PageLayout 真实渲染用例；REQ-06（原始需求「错误提示经 Paseo 通知条显示」）补绑同文件「本机不存在…Ctrl+点击中文错误提示像素可见」用例（经宿主 data-toast-host 通知条真实像素断言）。多主机身份/多分屏 ToastBridge 逻辑仍由 host-scope/toast-bridge 绑定覆盖。仅补绑既有真实用例，未改生产代码、未新增测试、未弱化规则。依据见 artifacts/goal-zero/r26-fix-82C/report.md。
