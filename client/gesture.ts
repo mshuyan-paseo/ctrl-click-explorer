@@ -349,7 +349,12 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         return;
       }
       const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${resolved.path}；如果本机位置不同，请在设置中调整映射。` : "";
-      showError(sanitizeUiError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`));
+      // D146-N ruling: this notice contains no external error.message — only the
+      // user's own clicked/mapped target path and the structured code. Those are
+      // visible functional context on the local desktop surface (the same paths
+      // are already on screen in the clicked link), so they stay raw; hiding them
+      // made the mapping impossible to debug from the prompt.
+      showError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`);
       return;
     }
     if (event.ctrlKey) {
@@ -397,7 +402,10 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);
         const origin = target.linuxPath ? `\n\n链接中的 Linux 路径 ${target.linuxPath} 按“Linux 路径映射”设置换算为 ${target.path}；如果本机位置不同，请在设置中调整映射。` : "";
-        showError(sanitizeUiError(`无法用系统默认程序打开\n${reason}${origin}`));
+        // D146-N ruling: only the EXTERNAL error reason goes through the
+        // sanitizer. The user's clicked Linux path and its mapped Windows path in
+        // `origin` are visible functional context and must reach the toast raw.
+        showError(`无法用系统默认程序打开\n${sanitizeUiError(reason)}${origin}`);
       } finally { busy = false; inFlight = null; }
     })();
   };

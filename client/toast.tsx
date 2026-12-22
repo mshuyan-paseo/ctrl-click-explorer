@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useToast, type ToastApi } from "@getpaseo/plugin/client/ui";
-import { sanitizeUiError, sanitizeUiLogLine } from "../shared/ui-error.ts";
+import { sanitizeUiLogLine } from "../shared/ui-error.ts";
 
 export type ToastBridge = {
   /** A component that renders nothing and captures the host toast API while mounted. */
@@ -39,14 +39,18 @@ export function createToastBridge(): ToastBridge {
   return {
     ToastBridge,
     show: (message) => {
-      // The bridge is a display/log exit of its own: callers may hand it raw
-      // diagnostics (gesture.ts already funnels its notices; this second pass is
-      // idempotent and also protects direct callers and the no-bridge fallback).
-      const safe = sanitizeUiError(String(message));
+      // D146-N ruling: the mounted host toast is the local UI exit. `message` is
+      // already assembled by its only production caller (index.client's showError
+      // surface, invoked only by gesture.ts): visible raw target/mapping paths +
+      // external reasons the caller funneled itself. Do NOT re-redact it here or
+      // the user's mapping paths become unreadable again. Any future caller that
+      // wants to surface external error text must sanitize that text itself.
       // Oldest mounted tab first: stable while panes open and close.
       const [first] = entries;
-      if (first) first.api.error(safe);
-      else console.warn(sanitizeUiLogLine(`[ctrl-click-explorer] ${safe}`));
+      if (first) first.api.error(message);
+      // No bridge: this is a LOG fallback, not the UI toast. Logs must stay free
+      // of private paths/emails/credentials, so redact and bound the whole line.
+      else console.warn(sanitizeUiLogLine(`[ctrl-click-explorer] ${String(message)}`));
     },
   };
 }

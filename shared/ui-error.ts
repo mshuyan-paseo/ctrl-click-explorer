@@ -1,12 +1,16 @@
 /**
  * CCE user-visible error funnel (dispatch 144-N, closing CCE-Z2-01).
  *
- * `showError`, the toast bridge and the settings screen display diagnostics that
- * originate from RPC rejections, host settings failures or local errors. Those
- * strings may legally carry absolute paths, email addresses or credentials, so
- * every one of them passes through the shared private-text authority first. This
- * module only configures the shared module for CCE's display and client-log
- * surfaces; it keeps no path or credential regex of its own.
+ * The external error reason of RPC rejections / local errors (`error.message`)
+ * and the host settings `saveError` may carry other people's absolute paths,
+ * email addresses or credentials, so those strings pass through the shared
+ * private-text authority first. D146-N ruling: the USER'S OWN clicked target
+ * path and the before/after Linux→Windows mapping paths are visible functional
+ * context on the local desktop surface (already on screen in the link) and are
+ * intentionally NOT passed through `sanitizeUiError`; the mounted toast API is
+ * also not re-redacted. This module only configures the shared module for CCE's
+ * external-reason display funnel and client/server log lines; it keeps no path
+ * or credential regex of its own.
  *
  * Unlike the server log helper, the UI funnel keeps line breaks: CCE's notices are
  * deliberately two-part (`title\ndetail`) and are rendered as such by the host
@@ -21,7 +25,9 @@ export function sanitizeUiError(message: string): string {
 }
 
 /**
- * Shared log-line funnel for client-side log exits (the no-bridge toast fallback).
+ * Shared log-line funnel for client-side LOG exits (the no-bridge toast fallback,
+ * which redacts the whole line even though the mounted UI toast shows the user's
+ * target/mapping paths raw).
  * `server/log-sanitize.ts` delegates its `sanitizeLogLine` here as well, so both
  * sides of the plugin use one implementation: fold newlines into ` ⏎ `, then let
  * the shared authority redact paths/credentials/emails and apply the strict

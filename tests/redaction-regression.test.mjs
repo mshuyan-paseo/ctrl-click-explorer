@@ -67,7 +67,7 @@ test('D144-CE-01: real RPC failure logs hide spaced/apostrophe paths and prefixe
   }
 });
 
-function uiHarness({ resolve, open }) {
+function uiHarness({ resolve, open, mappings = [] }) {
   let handler;
   const errors = [];
   const doc = {
@@ -79,6 +79,7 @@ function uiHarness({ resolve, open }) {
   const cleanup = installClickExplorer({
     openPath: async (...args) => open?.(...args),
     resolvePath: async (path) => resolve(path),
+    ...(mappings.length ? { watchMappings(onChange) { onChange(mappings); return () => {}; } } : {}),
   }, {
     document: doc, desktop,
     showError: (message) => errors.push(message),
@@ -96,7 +97,7 @@ function uiHarness({ resolve, open }) {
   return { errors, click, cleanup };
 }
 
-test('D144-CE-02: Ctrl+click missing-file toast hides an apostrophe path with spaces and keeps ENOENT', async () => {
+test('D144-CE-02: Ctrl+click missing-file toast shows the clicked target path with spaces/apostrophe and keeps ENOENT', async () => {
   const missing = "C:\\Users\\O'Brien\\Private Docs\\Annual Report.txt";
   const h = uiHarness({ resolve: () => ({ exists: false, path: missing, code: 'ENOENT' }) });
   try {
@@ -107,20 +108,21 @@ test('D144-CE-02: Ctrl+click missing-file toast hides an apostrophe path with sp
     assert.ok(message.includes('无法在文件管理器中定位'), `title kept: ${message}`);
     assert.ok(message.includes('ENOENT'), `error code kept: ${message}`);
     assert.ok(message.includes('无法访问'), `failure reason kept: ${message}`);
-    assert.ok(message.includes('~') || message.includes('[路径已隐藏]'), `path replaced by a placeholder: ${message}`);
-    for (const forbidden of ["O'Brien", 'Private Docs', 'Annual Report.txt', 'C:\\Users']) {
-      assert.ok(!message.includes(forbidden), `UI toast must not leak ${forbidden}: ${message}`);
-    }
+    // D146-N ruling: the user's own clicked/mapped target path is visible UI
+    // context on this local desktop surface and must stay raw so the user can
+    // tell which file failed. It is NOT an external error reason.
+    assert.ok(message.includes(`：${missing}`), `clicked target path shown raw: ${message}`);
+    assert.ok(!message.includes('~') && !message.includes('[路径已隐藏]'), `target path must not be replaced by a placeholder: ${message}`);
   } finally {
     h.cleanup();
   }
 });
 
-test('D144-CE-03: open-failure toast hides spaced/apostrophe paths and a PGPASSWORD value but keeps the failure reason', async () => {
+test('D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and a PGPASSWORD value in the external reason but keeps the failure reason', async () => {
   const h = uiHarness({
     resolve: () => ({ exists: true, path: 'C:\\work\\report.md', directory: 'C:\\work', kind: 'file' }),
     open: async () => {
-      throw new Error("failed to launch C:\\Program Files (x86)\\Secret App\\bin\\run.exe now; custom failure at 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; PGPASSWORD=syntheticPGPASS789 rejected");
+      throw new Error("failed to launch C:\\Program Files (x86)\\Secret App\\bin\\run.exe now; custom failure at 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; contact leaked.person@example.invalid; PGPASSWORD=syntheticPGPASS789 rejected");
     },
   });
   try {
@@ -133,10 +135,61 @@ test('D144-CE-03: open-failure toast hides spaced/apostrophe paths and a PGPASSW
     assert.ok(message.includes('custom failure at'), `joined diagnostic kept: ${message}`);
     assert.ok(message.includes('rejected'), `tail reason kept: ${message}`);
     assert.ok(message.includes('PGPASSWORD=[REDACTED]'), `key kept with redacted value: ${message}`);
-    for (const forbidden of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'syntheticPGPASS789', 'C:\\']) {
+    assert.ok(message.includes('contact'), `surrounding reason text kept: ${message}`);
+    assert.ok(message.includes('[邮箱已隐藏]'), `email redacted with placeholder: ${message}`);
+    // The external reason still goes through sanitizeUiError: other absolute
+    // paths, email and prefix-glued credentials must stay invisible.
+    for (const forbidden of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'leaked.person@example.invalid', 'syntheticPGPASS789', 'C:\\']) {
       assert.ok(!message.includes(forbidden), `UI toast must not leak ${forbidden}: ${message}`);
     }
   } finally {
     h.cleanup();
+  }
+});
+
+test('D146-CE-01: mapped-path failures show both the clicked Linux path and mapped Windows path, while external other paths/email/credentials stay hidden', async () => {
+  const mappings = [{ linux: '/e/', windows: 'E:\\' }];
+  const externalReason = "启动失败：failed to open C:\\Program Files (x86)\\Secret App\\bin\\run.exe; backup 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; contact leaked.person@example.invalid; PGPASSWORD=syntheticPGPASS789 denied";
+  const opened = uiHarness({
+    mappings,
+    resolve: (path) => ({ exists: true, path, directory: 'E:\\work', kind: 'file' }),
+    open: async () => { throw new Error(externalReason); },
+  });
+  try {
+    opened.click('/e/work/secret-draft.md');
+    await settled();
+    assert.equal(opened.errors.length, 1, 'one real showError call');
+    const message = opened.errors[0];
+    assert.ok(message.includes('无法用系统默认程序打开'), `title kept: ${message}`);
+    // D146-N ruling: mapping before/after paths are functional visible context.
+    const origin = '链接中的 Linux 路径 /e/work/secret-draft.md 按“Linux 路径映射”设置换算为 E:\\work\\secret-draft.md；如果本机位置不同，请在设置中调整映射。';
+    assert.ok(message.includes(origin), `both mapped paths and guidance shown raw: ${message}`);
+    assert.ok(message.includes('/e/work/secret-draft.md') && message.includes('E:\\work\\secret-draft.md'), `before/after paths visible: ${message}`);
+    // Only the external error reason is funneled.
+    for (const marker of ['启动失败', 'failed to open', 'backup', 'contact', 'denied', '[路径已隐藏]', '~', '[邮箱已隐藏]', 'PGPASSWORD=[REDACTED]']) {
+      assert.ok(message.includes(marker), `external reason keeps/redacts ${marker}: ${message}`);
+    }
+    for (const forbidden of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'leaked.person@example.invalid', 'syntheticPGPASS789']) {
+      assert.ok(!message.includes(forbidden), `external reason must not leak ${forbidden}: ${message}`);
+    }
+  } finally {
+    opened.cleanup();
+  }
+
+  // The missing-file (Ctrl+click) branch also shows the mapping pair raw.
+  const missing = uiHarness({
+    mappings,
+    resolve: (path) => ({ exists: false, path, code: 'ENOENT' }),
+  });
+  try {
+    missing.click('/e/work/gone.md', { ctrlKey: true });
+    await settled();
+    assert.equal(missing.errors.length, 1, 'one real showError call');
+    const message = missing.errors[0];
+    assert.ok(message.includes('无法在文件管理器中定位') && message.includes('ENOENT'), `title/code kept: ${message}`);
+    assert.ok(message.includes('链接中的 Linux 路径 /e/work/gone.md 按“Linux 路径映射”设置换算为 E:\\work\\gone.md；如果本机位置不同，请在设置中调整映射。'), `mapping pair shown raw: ${message}`);
+    assert.ok(!message.includes('~') && !message.includes('[路径已隐藏]'), `no placeholder hides the mapping paths: ${message}`);
+  } finally {
+    missing.cleanup();
   }
 });

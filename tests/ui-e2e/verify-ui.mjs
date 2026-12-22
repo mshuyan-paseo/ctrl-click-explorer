@@ -169,10 +169,12 @@ try {
     await page.evaluate(() => { window.fixture.setResolve(null); window.fixture.toasts = []; window.fixture.toastEmitter.emit(); });
   });
 
-  // D144-N (dispatch 144): shared private-text funnel at the real toast exits —
-  // Ctrl+click on a missing apostrophe/space path, then a real open RPC rejection
-  // carrying `Program Files (x86)`, an apostrophe path and `PGPASSWORD=…`.
-  await test('D144-N: 真实通知条对撇号/空格路径与 PGPASSWORD 前缀凭据脱敏，中文提示与失败原因像素可见', async () => {
+  // D146-N (dispatch 146 rework of D144-N): the user's clicked target and the
+  // Linux→Windows mapping pair are visible UI context and must stay raw on the
+  // local desktop toast. Only external error reasons are funneled; the
+  // no-bridge console log fallback still redacts the whole line (unit D144-CE-04).
+  await test('D146-N: 真实通知条保留目标与映射路径，仅外部原因中的其他路径/邮箱/凭据脱敏且像素可见', async () => {
+    const missingPath = "C:\\Users\\O'Brien\\Private Docs\\Annual Report.txt";
     await page.evaluate(() => {
       window.fixture.toasts = [];
       window.fixture.toastEmitter.emit();
@@ -189,20 +191,19 @@ try {
       return { text: el.textContent, height: r.height, width: r.width };
     });
     assert.ok(toast && toast.height > 0 && toast.width > 0, `missing-file toast pixels: ${JSON.stringify(toast)}`);
-    for (const marker of ['无法在文件管理器中定位', 'ENOENT', '~']) assert.ok(toast.text.includes(marker), `toast keeps ${marker}: ${toast.text}`);
-    for (const secret of ["O'Brien", 'Private Docs', 'Annual Report.txt', 'C:\\Users']) {
-      assert.ok(!toast.text.includes(secret), `missing-file toast must not leak ${secret}: ${toast.text}`);
-    }
+    for (const marker of ['无法在文件管理器中定位', 'ENOENT', '无法访问', missingPath]) assert.ok(toast.text.includes(marker), `toast keeps ${marker}: ${toast.text}`);
+    assert.ok(!toast.text.includes('~') && !toast.text.includes('[路径已隐藏]'), `clicked target path must stay visible, not become a placeholder: ${toast.text}`);
 
     await page.evaluate(() => {
       window.fixture.toasts = [];
       window.fixture.toastEmitter.emit();
       window.fixture.setResolve(null);
+      window.fixture.emitMappings([{ linux: '/e/', windows: 'E:\\' }]);
       window.fixture.setOpen(async () => {
-        throw new Error("failed to launch C:\\Program Files (x86)\\Secret App\\bin\\run.exe now; custom failure at 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; PGPASSWORD=syntheticPGPASS123 rejected");
+        throw new Error("启动失败：failed to open C:\\Program Files (x86)\\Secret App\\bin\\run.exe; backup 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; contact leaked.person@example.invalid; PGPASSWORD=syntheticPGPASS789 denied");
       });
     });
-    await page.locator('article[data-message-id="m2"] a[href="C:/work/other.txt"]').click();
+    await msgLink('/e/work/a.md').click();
     await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.includes('PGPASSWORD=[REDACTED]')));
     toast = await page.evaluate(() => {
       const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((n) => n.textContent.includes('PGPASSWORD=[REDACTED]'));
@@ -211,13 +212,14 @@ try {
       return { text: el.textContent, height: r.height, width: r.width };
     });
     assert.ok(toast && toast.height > 0 && toast.width > 0, `open-failure toast pixels: ${JSON.stringify(toast)}`);
-    for (const marker of ['无法用系统默认程序打开', 'failed to launch', 'custom failure at', 'rejected', 'PGPASSWORD=[REDACTED]', '[路径已隐藏]']) {
+    const origin = '链接中的 Linux 路径 /e/work/a.md 按“Linux 路径映射”设置换算为 E:\\work\\a.md；如果本机位置不同，请在设置中调整映射。';
+    for (const marker of ['无法用系统默认程序打开', '启动失败', 'failed to open', 'backup', 'contact', 'denied', '[路径已隐藏]', '~', '[邮箱已隐藏]', 'PGPASSWORD=[REDACTED]', origin, '/e/work/a.md', 'E:\\work\\a.md']) {
       assert.ok(toast.text.includes(marker), `open-failure toast keeps ${marker}: ${toast.text}`);
     }
-    for (const secret of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'syntheticPGPASS123', 'C:\\']) {
-      assert.ok(!toast.text.includes(secret), `open-failure toast must not leak ${secret}: ${toast.text}`);
+    for (const secret of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'leaked.person@example.invalid', 'syntheticPGPASS789', 'C:\\Users']) {
+      assert.ok(!toast.text.includes(secret), `external error reason must not leak ${secret}: ${toast.text}`);
     }
-    await page.evaluate(() => { window.fixture.setOpen(null); window.fixture.toasts = []; window.fixture.toastEmitter.emit(); });
+    await page.evaluate(() => { window.fixture.setOpen(null); window.fixture.emitMappings([]); window.fixture.toasts = []; window.fixture.toastEmitter.emit(); });
   });
 
   await test('打开中重复点击同链接被吞（双击），点击其他链接交还宿主', async () => {
