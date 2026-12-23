@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-23`（派单 144：接入共享私有文本脱敏模块，关闭 CCE-Z2-01；派单 146-N 返工：用户目标/映射路径原样可见，仅外部原因与日志脱敏）
+- 最后更新：`2026-12-23`（派单 152-A：SDK `@getpaseo/plugin` 精确对齐 `0.22.3`，运行底线保持 `>=0.22.2`，REQ-08 现时态叙述同步；前次 146-N 返工与 144 脱敏）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -132,11 +132,11 @@
 ### REQ-08：文档现时态 SDK 版本与代码一致
 - 状态：`active`
 - 来源：用户原始指令（2026-12-20 派单 51-D G4-02，依据 r1-audit-G4.md）。
-- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.22.2），历史 changelog 原文保留。
+- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.22.3），历史 changelog 原文保留。
 - 验收场景与真实宿主契约：
-  1. OVERVIEW 首段与 INSTALL 的 SDK 叙述为 0.22.2；v0.5.0/v0.5.2 历史条目不改。
+  1. OVERVIEW 首段与 INSTALL 的 SDK 叙述为 0.22.3；v0.5.0/v0.5.2 历史条目不改。
 - 验证级别：`manual-only`
-- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-22 派单 137-D 人工核对 OVERVIEW.md:33 / INSTALL.md:27 与 package.json devDependency 一致（0.22.2），清单底线已抬升 `>=0.22.2` 并与 OVERVIEW/INSTALL 现时态叙述一致，历史条目保留）。
+- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-23 派单 152-A 人工核对 OVERVIEW.md:33 / INSTALL.md:27 与 package.json devDependency 一致（0.22.3），清单底线保持 `>=0.22.2` 并与 OVERVIEW/INSTALL 现时态叙述一致，历史条目保留；check-docs 机器门禁同步 PASS）。
 - 无法自动化的具体原因：文档现时态叙述与历史条目的区分属语义核对，确定性脚本门禁（check-requirements）校验结构而非文档措辞。
 
 ## 非目标与显式取舍
@@ -147,6 +147,8 @@
 - 本次 51-D 仅推 dev，不发版、不改版本号、不动 main、不打 tag、不安装/重载插件或重启 Paseo。
 
 ## 需求变更记录
+
+- `2026-12-23`（派单 152-A 前置分批对齐，基线 dev `ca33130` / v0.5.3，仅推 dev 不发版）：`package.json` 的 `@getpaseo/plugin` 由精确 `0.22.2` 升 `0.22.3`，`package-lock.json` 同步；`paseo-plugin.json` 的 `requirements.paseo` 保持 `>=0.22.2`；OVERVIEW/INSTALL 现时态 SDK 叙述与 REQ-08 同步到 0.22.3，历史条目保留。未改业务代码/版本号/母版；本阶段只跑 typecheck/build:check(本机 0.22.3)/check-docs/check-requirements，完整套件待主控安排。
 
 - `2026-12-23`（派单 146-N 返工，基线 dev `f8cd081`，仅推 dev 不发版、不改版本号、不打 tag）：**CCE 提示可用性返工（144-N 脱敏遮过头）**——按主控裁定把“用户可见的功能路径”与“外部错误原因”分开：`client/gesture.ts` Ctrl+点击不存在提示恢复原样显示目标路径与映射前后路径（该分支没有外部 `error.message`，不再整条 `sanitizeUiError`）；打开失败 catch 只对外部 `reason`（`error.message`）走 `sanitizeUiError`，再拼接原样 `origin`（Linux 路径 X → 映射 Windows 路径 Y 及调整指引）。`client/toast.tsx` 已挂载 host `api.error(message)` 去掉二次整体脱敏；无桥 `console.warn` 仍整行经 `sanitizeUiLogLine`。核对 `toast.show` 全部生产调用者：仅 `index.client.ts:43` 的 `showError` 转发，`showError` 唯一调用者为 `gesture.ts` 两处组装结果（设置页仍直接 `sanitizeUiError(saveError)`），无其他直接传外部原始错误的调用者；toast/`shared/ui-error.ts` 注释与契约已写明未来直接调用者须自行脱敏外部文本。更新 D144-CE-02（目标路径原样含 `O'Brien`/空格）、D144-CE-03（外部原因路径/邮箱/`PGPASSWORD` 仍遮）、D144-CE-04（host API 原样转发组装文案，无桥日志整行脱敏）与真实浏览器 D146-N（原 D144-N）断言；新增 `D146-CE-01` 映射失败提示同时显示换算前后两个路径，外部原因其他路径/邮箱/凭据仍不可见。先红后绿：旧实现 `redaction-regression` 48/50（D144-CE-02、D146-CE-01 红）、ui-structure 15/16（D144-CE-04 红）、真实浏览器在第 7 项后失败（旧提示把目标路径变成 `~`）→ 修后定向单测 50/50、UI 结构 16/16、真实浏览器 15/15。证据见 `artifacts/self-check-133/fix-146/`。
 - `2026-12-23`（派单 144，基线 dev `c27cf11`，仅推 dev 不发版、不改版本号、不打 tag）：**CCE-Z2-01 根治＋接入共享私有文本脱敏**——新增 `shared/private-text-redaction.ts`（sync-gates 母版同步，唯一路径/凭据/邮箱权威）与 `shared/ui-error.ts` 的 `sanitizeUiError`；`server/log-sanitize.ts` 删除本仓 Bearer/Basic/键值/URL 正则，仅保留折行 ` ⏎ `、800 上限与 `…[truncated]` 标记，redact+截断委托共享；`client/gesture.ts` 两处 `showError`、`client/toast.tsx` host toast 与无桥 `console.warn`、`client/settings.tsx` 宿主 `saveError` 全部接入共享漏斗。可执行确认框程序路径保持原样作为显式功能例外。同步门禁脚本/向量夹具；`package.json paseoGates.sanitizers` 仍为 `["sanitizeLogLine"]`（唯一声明项由收紧后的 M03 直接执行哨兵证明 path/email/credential 均不泄漏，无需放宽或新增声明）。新增 D144-CE-01..05 端到端回归（真实日志出口、真实手势 showError、toast bridge、设置屏渲染），先红后绿：旧实现 3 条单元 + 2 条 UI 结构红（含 UI 原样输出 `C:\Users\O'Brien\...` 与 `PGPASSWORD=syntheticPGPASS123`）→ 修后单测/结构全绿，真实无头浏览器 15/15（新增 D144-N 通知条对撇号/空格路径与 PGPASSWORD 凭据的像素与零泄漏断言；宿主编译器拒绝 client 引入 server-only 模块后，日志行实现下沉到 `shared/ui-error.ts` 的 `sanitizeUiLogLine`，`server/log-sanitize.ts` 仅保留薄委托）；既有 G4-05 URL userinfo 断言按共享更严格的整段 userinfo 遮罩更新（不再保留用户名），超长截断用例改用中性重复词以真实触发 800 截断。证据见 `artifacts/self-check-133/fix-144/`。（146-N 返工修正：上述“界面出口全部整条脱敏”被裁定收窄为仅外部原因；用户点击目标/映射路径原样可见，host toast 不再二次脱敏，无桥日志仍整行脱敏，见上条 146-N。）
