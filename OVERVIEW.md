@@ -34,6 +34,7 @@
 
 ## Unreleased
 
+- 派单 149（共享脱敏母版定稿同步，仅推 dev 不发版）：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 `shared/private-text-redaction.ts`，定稿母版 SHA-256 `58e29410020bb707c3520ad3de4133b705f53e6b9eb8b01a5d458bf0d485d653`；新增导出 `isSensitiveKeyName`、中文凭据标签（密码/口令/密钥/令牌）与 `credential`/`credentials` 敏感词尾规则；只同步共享产物，无本仓业务代码改动。 提示文案/功能路径策略不变，全量门禁通过（typecheck/build:check/npm test/check-requirements/check-docs/check-log-sanitize/sync-gates --check）。
 - 派单 146-N 返工（CCE 提示可用性，仅推 dev 不发版、不改版本号、不打 tag）：修正 144-N 把用户可见功能路径一并遮掉的问题——`gesture.ts` 缺失文件提示恢复原样显示目标路径与映射前后路径；打开失败 catch 只对外部 `error.message` 走 `sanitizeUiError`，`origin` 的 Linux→Windows 映射说明原样拼接；`toast.tsx` host `api.error` 原样转发组装文案（唯一生产调用链 `gesture.ts → index.client.showError → toast.show`，未来直接传外部错误的调用者须自行脱敏），无桥 `console.warn` 日志仍整行脱敏；设置页 `saveError` 仍脱敏。新增 D146-CE-01 映射双路径可见＋外部路径/邮箱/凭据不可见用例，真实无头浏览器 D146-N（15/15）验证像素可见；证据见 `artifacts/self-check-133/fix-146/`。
 - 派单 144（CCE-Z2-01 根治＋接入共享私有文本脱敏，仅推 dev 不发版、不改版本号、不打 tag）：
   - 新增 `shared/private-text-redaction.ts`（sync-gates 母版同步）：路径、凭据、邮箱的唯一规则来源；修复撇号/空格/括号路径残片、邮箱明文与 `PGPASSWORD` 等前缀键名凭据泄漏。`server/log-sanitize.ts` 只保留折行 ` ⏎ `、800 上限与 `…[truncated]` 标记，脱敏与截断委托共享模块（先脱敏后截断，marker 计入上限）。
