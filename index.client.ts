@@ -17,7 +17,7 @@ export default function contribute(client: PluginClientContext) {
   const appInstanceId = `cce-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   return installClickExplorer({
     getDaemonIdentity: () => localDaemonIdentity(client),
-    openPath: (path, confirmed) => client.rpc(openLocalPath, confirmed ? { path, confirmed: true } : { path }),
+    openPath: (path, confirmedTarget) => client.rpc(openLocalPath, confirmedTarget ? { path, confirmedTarget } : { path }),
     resolvePath: (path) => client.rpc(resolveLocalPath, { path }),
     appInstanceId,
     watchMappings: (onChange) => {

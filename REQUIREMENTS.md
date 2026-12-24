@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-24`（派单 228-B 阶段二（普通提交并推送 `origin dev`，版本保持 `0.5.4`、SDK `0.22.4`，不改 main/tag/不发版/不重载插件）：仅三仓 `sync-gates --apply` 同步 228-M 定稿母版 `shared/private-text-redaction.ts`（SHA-256 `13a1fb26…`，PEM 私钥整块/未闭合 fail-closed）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `a494b1f3…`，487 条 = 475 保留 + 12 条 `d228m-*`）；新增 `tests/fix228b-stage2-redaction.test.mjs` 验证三生产出口对合成假 PEM 整块单占位 `[REDACTED]`/幂等/零残片、截断 fail-closed、公开证书保留；`fix-215b-email-redaction` 旧计数断言更新 487 并追加 `d228m-*` ID、绑定名同步；`doc-structure` 排序期望仅因新增 228-B 阶段二记录调整并保留全部旧顺序断言；本轮按派单只跑定向测试/静态与类型/编译门禁，全量 `npm test` 留待 229 重写后发版前必跑）；前次 派单 228-B 阶段一（仅改工作树，不提交/不推送/不改版本号/main/tag/母版与向量夹具，版本保持 `0.5.4`、SDK `0.22.4`）：CCE-F1 宏 Office 清单补 `.ppsm` 并写清 Visio/Access 明示边界；CCE-F2 确认框与未确认 RPC 错误始终展示字面打开路径并在 `realPath` 规范化后不同时同时展示实际文件；CCE-F3 `sanitizeUiError(reason, maxLength?)` 支持预算上限，打开失败/Ctrl+定位提示先预留标题与 `origin`，长外部原因与极端路径均不挤掉映射指引；CCE-F4 尾分隔符/空白基名可执行判定；CCE-F5 目录不再误弹可执行确认；新增 `tests/fix228b-cce.test.mjs` 旧代码 16 红/4 通过 → 修后全绿并补真实浏览器验证）；前次 派单 224-B 阶段一+阶段二（阶段二仅推 `origin dev`，版本保持 `0.5.4`）：阶段二精准同步 224-M 定稿母版（SHA-256 `615c3d…`）与 475 条共享向量，三出口脱敏回归与 475 夹具完整性测试补充，全套门禁与全量测试通过；阶段一：CCE-01 服务端 `probeLocalPath`/`openLocalPathWithDeps` 用 `realpath.native` 取真实长名，字面或真实路径任一可执行即需确认，真实路径取不到且文件名含 `~数字` 近似 8.3 短名也需确认；实际返回与打开路径保持字面规范化路径；解析输出新增 `executable`/`realPath`，客户端据此弹确认并显示真实文件名，服务端每次独立重算。CCE-02 `sanitizeUiError` 先脱敏后截断上限 1000 带 `…[truncated]`，最终 toast/定位提示经 `boundUiText` 同样有界。脚本与真实浏览器回归先红后绿。前次 派单 220-A 阶段二：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 220-M 共享母版（SHA-256 `f165b1e5…`，444 条向量）；既有脱敏测试 `tests/fix-215b-email-redaction.test.mjs` 补 220-M 回归经 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 覆盖引号内含 @、域字面量、`alice@example.网站优化` 保留“优化”、`alice@example.mov` 整封、`clip@2x.mov` 原样，精确输出与幂等；旧 217-M 副本先红后同步转绿；阶段一 REQ-07/变更记录结构与字节修复保持绿；全套门禁通过并推 `origin dev`；SDK/清单基线保持 `0.22.4` / `>=0.22.4`，版本保持 `0.5.4`。前次 220-A 阶段一：CCE-218B-DOC-01 文档结构修复与 REQ-09；218-B：217-M 续同步）
+- 最后更新：`2026-12-24`（可执行文件确认重设计 + 229-1 共享脱敏母版同步：服务端唯一解析与单一分类函数，用户已决定 allowlist（已知安全类型直接打开、其余一律先确认）；无状态确认所见目标 `confirmedTarget`，直开不比较大小或修改时间；`.sh`、启用宏 Office、Visio 宏绘图与 Access 先确认，旧式二进制 Office 显式豁免保留。`shared/private-text-redaction.ts` 已精准同步 229-1 母版（SHA-256 `9d6bbd59…`）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `dcb110af…`，560 条）；邮箱遮蔽恒开、闭集 `@` 整段遮蔽，脱敏回归按新母版更新且未削弱隐私断言。已同步 REQ-03、REQ-10、REQ-11、REQ-12、REQ-13、REQ-14、非目标、测试绑定与变更记录；版本保持 `0.5.4` / SDK `0.22.4`。）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -37,26 +37,54 @@
   - `tests/ui-e2e/verify-ui.mjs` :: `真实 Ctrl+点击`
   - `tests/ui-e2e/verify-ui.mjs` :: `本机不存在：普通点击回放交还宿主`
 
-### REQ-03：可执行文件打开前防误点确认
+### REQ-03：可执行文件打开前防误点确认（服务端唯一解析与确认所见目标）
 - 状态：`active`
-- 来源：历史提交与文档还原（待用户核对）—— OVERVIEW「可执行文件确认」、`shared/executable.ts`、`server/open-path.ts` 确认镜像。
-- 原始需求：用户点击会执行代码的文件（exe/脚本/宏文档等保守清单）时先弹一次确认，取消绝不启动；服务端镜像强制携带确认契约。
+- 用户决定：用户已于 2026-12-24 明确选择 allowlist 直开策略（已知安全类型直接打开，其余一律先确认）；该决定已生效并落实到当前实现。
+- 来源：历史防误点需求与 2026-12-24 可执行文件确认重设计评审结论——`OVERVIEW.md` 的打开与确认规则、`server/local-path.ts`、`server/target-policy.ts`、`shared/target-display.ts`、`server/open-path.ts`、`client/gesture.ts`。旧的危险扩展名清单、客户端镜像判定、`confirmed` 布尔授权与 `executable` 输出已删除。
+- 原始需求：用户点击会执行代码或类型未知的文件时先明确确认，取消绝不启动；按用户 2026-12-24 的决定采用 allowlist，已知安全类型直接打开、其余一律先确认，不得无谓打断已知安全类型；正在写入的常见文件不得误拒；服务端只解析一次并集中分类，判断、展示、确认、打开使用同一目标，确认绑定确认框展示的实际目标；确认是防误点契约，不是服务端鉴权。
 - 验收场景与真实宿主契约：
-  1. 清单内扩展名（含无主名 dotfile、尾随点/空格/尾分隔符剥离后得到基名）触发确认；取消不打开；228-B 起 `.ppsm` 入清单、目录名不触发确认（详见 REQ-12）。
-  2. 服务端对未携带 confirmed 的可执行打开拒绝；ADS 流后缀/尾随点空格段在解析与服务端双层拒绝。
-  3. 真实浏览器中点击 `.exe` 夹具链接弹出真实 DOM 确认框（像素高度 > 0），真实点击「取消」零启动、再点「打开」携带 `confirmed: true`。
-  4. **确认清单文档与代码一致（CCE-R46-01，派单 137-D）**：`shared/executable.ts` 的保守清单实为**五组**（Windows 程序/脚本/shell 命令、解释型脚本、安装包、其他 shell 注册格式、宏 Office 文档），OVERVIEW 必须逐项列出代码集合中的**每一个**扩展名并按同样组数分组，措辞统一为「五类 / five groups」。此前 OVERVIEW 称「四类」且全仓 `*.md` 零提及第五组 11 项（`.chm` `.xll` `.inf` `.sct` `.wsc` `.settingcontent-ms` `.diagcab` `.vb` `.ws` `.gadget` `.msu`），代码注释亦低估组数——代码更保守（多确认）无功能/安全缺陷，但会误导按文档做的审计。现由确定性单测锁定「文档↔代码清单一致 + 组数一致 + 第五组确实触发确认（含大小写/尾随点/尾随空格变体）+ 故意不列入的格式仍不确认」。
+  1. **唯一解析**：`server/local-path.ts` 的 `captureTarget` 是唯一解析入口：沿用盘符绝对路径、控制字符、NTFS 备用流（盘符后冒号）、尾随点/空格段校验；规范化字面 `path` 去尾分隔符；单次 `stat` 判定文件/目录，文件再调用一次可选 `realpath.native` 得 `realPath`（失败为 `null`，无重试、无两次 `stat` 夹心、无 BigInt、无指纹）。返回且仅返回 `path`、`directory`、`kind`、`realPath`、`decision`、`reason`；目录 `realPath:null` 且直接打开。
+  2. **唯一分类函数与直开白名单**：`server/target-policy.ts` 的 `classifyTarget` 是唯一读取策略的地方；用户已于 2026-12-24 决定采用 allowlist（已知安全类型直接打开，其余一律先确认），当前生效的 `ACTIVE_DIRECT_STRATEGY` 就是该决定的实现。目录直开；`realPath===null` 的文件一律确认；文件只有字面名与规范名的有效扩展名都通过才直开：两者均无扩展名（`LICENSE`、`Makefile` 等，一侧有扩展名则确认）→ `extensionless`；两者都在 `DIRECT_TYPES` → `known-inert`；两者都在 `LEGACY_OFFICE_EXEMPT` → `legacy-office-exempt`；否则确认。`DIRECT_TYPES` 含惰性文本/源码/数据/配置/日志/常见工程文件（含 `.npmrc` `.nvmrc` `.prettierrc` `.eslintrc` `.dockerignore` `.gitkeep` `.map` `.snap` `.astro` `.ipynb` `.csproj` `.sln` `.gradle` `.tf` `.hcl` `.tex` `.bib` `.srt` `.vtt` 等，逐项确认无系统默认执行行为，拿不准的不加）、位图/字体/音视频/归档、浏览器或阅读器渲染的 `.pdf`/`.html`/`.htm`/`.xhtml`/`.svg` 等、无宏现代 OOXML 等；`.mjs`/`.cjs` 保持直开。`.sh`、`.ppsm` 等启用宏 Office、Visio 宏绘图 `.vsdm`/`.vssm`/`.vstm`、Access `.accdb`/`.accde`、`.js`/`.jse` 及未知扩展名均确认。策略集中在该函数中，便于集中维护与审计，不改变解析、确认目标、协议或客户端。
+  3. **确认框统一文案**：`shared/target-display.ts` 的 `formatConsentPrompt` 供客户端确认框使用：第一行“将用系统默认程序打开此文件：”，随后字面 `path`；仅当 `realPath` 存在且按 Windows 路径规范化后与 `path` 不同才追加“（实际文件：<realPath>）”；最后一行“该类型可能会执行代码”。客户端不导入任何类型表/判定函数，只依服务端 `decision`：`direct` 不弹确认并仅传 `path`；`confirm` 经真实确认后取消零打开 RPC，接受只回传 `path` 与 `confirmedTarget = realPath ?? path`。缺 `decision/reason/realPath` 等不完整响应用户看到有界协议错误提示，不弹确认不打开。
+  4. **无状态打开复核**：`openLocalPathWithDeps({path,confirmedTarget?},deps)` 每次重新调用 `captureTarget` 并重新分类：fresh 为 `direct` 直接 `launch(fresh.path,fresh.kind)`，不要求也不比较其他字段；fresh 为 `confirm` 时必须提供 `confirmedTarget` 且与本次实际目标 `fresh.realPath ?? fresh.path` 按 Windows 路径规则（去扩展前缀、统一分隔符、解析 `.`/`..`、忽略尾分隔符与 ASCII 大小写）等价才启动字面 `fresh.path`。缺少 `confirmedTarget` 要求确认零启动；不等价（如确认后符号链接改指另一文件、短别名指向另一真实文件）提示“目标已变化，请重新点击”且零启动。没有票据、指纹、LRU、耗票或重启失效逻辑；重复请求按 fresh 结果独立判断。
+  5. **写入期不误拒与已接受边界**：不比较文件大小、mtime、ctime、inode 或内容；正在追加写入的日志、正在修改的源码等直开文件在解析与打开之间持续变化仍能正常打开，确认类文件写入同一路径也不因大小/时间变化被拒。确认之后同一路径文件内容被替换或原地改写不拦截（用户同意的是打开这个路径，防误点不是防恶意替换）；`explorer.exe <path>` 最终路径解析窗口、直接 RPC 可自行解析并填写 `confirmedTarget`、客户端超时或断开后服务端可能仍完成一次启动，均列为已知边界。
+  6. **旧客户端兼容与异常**：新客户端只传 `{path,confirmedTarget?}`，不发送 `confirmed` 布尔；服务端 schema 接受可选旧 `confirmed` 仅用于识别旧客户端。旧客户端只发 `{path,confirmed:true}` 而无 `confirmedTarget` 时，若 fresh 需确认则固定提示“插件已更新，请刷新界面后重试（未打开文件）。”且零启动；fresh 为直开类型时旧客户端照常只传 `path` 也能打开。缺失、不可访问、非普通文件/目录沿用既有中文错误；fresh 变目录按目录直开。ADS 流后缀、尾随点/空格段继续在解析与服务端双层拒绝。
+  7. **文档、策略与真实浏览器**：`OVERVIEW.md` 现时态用普通中文逐项列出全部 `DIRECT_TYPES`、`LEGACY_OFFICE_EXEMPT`、无扩展名规则与默认确认边界，不得再宣称旧危险清单/客户端判定/`confirmed` 布尔授权为现状；确定性单测锁定代码集合与文档一致并验证直开/确认行为。真实无头浏览器点击 `.exe` 夹具出现真实像素确认框，取消零打开请求，接受只发送 `path` 与 `confirmedTarget`；短别名与符号链接同时显示字面路径和实际文件，普通 `.exe` 只显示一行；目录 `release.exe` 无确认框且只传 `path`。
 - 验证级别：`auto`
 - 自动化验证：
+  - `tests/fix229-4-cce.test.mjs` :: `唯一分类函数：原 57 项可执行/宏扩展名仍全部确认，不因白名单而放宽`
+  - `tests/fix229-4-cce.test.mjs` :: `唯一分类函数：Visio 宏绘图、Access、shell 脚本与未知类型默认确认`
+  - `tests/fix229-4-cce.test.mjs` :: `唯一分类函数：常见开发与工程文件全部直开，PDF/HTML/SVG 与 .mjs/.cjs 保持直开`
+  - `tests/fix229-4-cce.test.mjs` :: `唯一分类函数：无扩展名仅当字面名与规范名都无扩展名才直开；.env 属 dotfile 扩展`
+  - `tests/fix229-4-cce.test.mjs` :: `唯一分类函数：字面名与规范名双命中；旧式 Office 豁免显式保留；目录不确认；realpath 失败一律确认`
+  - `tests/fix229-4-cce.test.mjs` :: `捕获：resolve 契约只含无指纹快照字段，不返回 executable/fingerprint`
+  - `tests/fix229-4-cce.test.mjs` :: `捕获：真实 NTFS 8.3 短名指向宏文档仍确认；目录名 release.exe 直开；尾分隔符清理后仍判可执行`
+  - `tests/fix229-4-cce.test.mjs` :: `捕获：realpath EACCES 时单次失败降级 canonical-unresolved，不重试；正常 .txt 直开`
+  - `tests/fix229-4-cce.test.mjs` :: `捕获：尾分隔符、ADS 与尾随点空格仍由既有校验拒绝`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：confirm 目标缺 confirmedTarget 要求确认且零启动；带与真实目标一致的 confirmedTarget 才启动字面路径`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：直开文件不需要 confirmedTarget；解析与打开之间持续写入的 .log 仍能打开`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：确认后符号链接改指另一文件则拒绝零启动；改为指向新目标后才允许打开字面链接`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：confirmedTarget 的大小写、分隔符、尾分隔符或扩展前缀不同但 Windows 等价时可打开；不同目标拒绝`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：同一路径内容被替换不拦截（已知边界），不比较大小/修改时间`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：旧客户端只发 confirmed:true 且无 confirmedTarget 时提示刷新界面零启动；直开类型不受影响；缺目标无旧布尔要求确认`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：fresh 判定为直开（含原本确认类型换成目录/白名单）直接打开；缺失路径沿用既有错误`
+  - `tests/fix229-4-cce.test.mjs` :: `打开：注入 realpath EACCES 时普通 report.txt 由直开改确认；确认目标为清洁 path 后仍可打开清洁字面路径`
+  - `tests/fix229-4-cce.test.mjs` :: `RPC 契约：resolve 输出无 executable/指纹；open 接受 confirmedTarget 并保留旧 confirmed 仅作识别`
+  - `tests/fix229-4-cce.test.mjs` :: `客户端：confirm 展示新文案（literal+actual+末行），取消零打开，接受只回传 path 与 confirmedTarget=realPath`
+  - `tests/fix229-4-cce.test.mjs` :: `客户端：普通 .exe 规范名与字面名相同只展示一行；confirmedTarget 为 realPath`
+  - `tests/fix229-4-cce.test.mjs` :: `客户端：直开不弹确认且只发 path；完全听服务端 decision，不做本地扩展名推断`
+  - `tests/fix229-4-cce.test.mjs` :: `客户端：缺 decision/realPath/reason 等不完整响应走协议错误提示，不弹确认不打开`
   - `tests/gesture.test.mjs` :: `executables ask first and a cancel never launches anything`
-  - `tests/open.test.mjs` :: `an executable file is opened only with the confirmation flag`
-  - `tests/ads-stream.test.mjs` :: `parseLinkTarget rejects every ADS stream suffix after the drive prefix`
-  - `tests/ui-e2e/verify-ui.mjs` :: `.exe 夹具：确认框真实像素可见`
-  - `tests/executable-docs.test.mjs` :: `CCE-R46-01: OVERVIEW lists every executable extension in the code set`
-  - `tests/executable-docs.test.mjs` :: `CCE-R46-01: the fifth group (11 shell-registered formats) is documented explicitly`
-  - `tests/executable-docs.test.mjs` :: `CCE-R46-01: the confirmation list is five groups in both OVERVIEW and the code comment`
-  - `tests/executable-docs.test.mjs` :: `CCE-R46-01 anchor: the fifth group really triggers confirmation (behaviour, not just docs)`
-  - `tests/gesture.test.mjs` :: `help files, Excel add-ins, setup scripts and script components need confirmation too`
+  - `tests/gesture.test.mjs` :: `a stemless executable dotfile asks before opening and carries confirmedTarget`
+  - `tests/gesture.test.mjs` :: `only a confirm target sends confirmedTarget; direct targets send the path alone`
+  - `tests/open.test.mjs` :: `a confirm target opens only when confirmedTarget matches the freshly resolved actual target`
+  - `tests/open.test.mjs` :: `a stemless executable dotfile is opened only with its confirmed target`
+  - `tests/ads-stream.test.mjs` :: `A3-4.1: the executable-confirmation bypass is broken at the parse root`
+  - `tests/ads-stream.test.mjs` :: `A3-4.1: openLocalPathWithDeps refuses ADS paths before launching anything`
+  - `tests/executable-docs.test.mjs` :: `REQ-03 policy docs: OVERVIEW lists every known-safe direct type and every legacy Office exemption`
+  - `tests/executable-docs.test.mjs` :: `REQ-03 policy docs: known-safe default, extensionless rule, explicit legacy exemption and macros/Visio/Access confirmation are described in plain Chinese`
+  - `tests/executable-docs.test.mjs` :: `REQ-03 policy anchor: every documented direct type and legacy exemption is really direct; unlisted/unknown types confirm`
+  - `tests/ui-e2e/verify-ui.mjs` :: `.exe 夹具：确认框真实像素可见 → 点「取消」零启动 → 再点「打开」回传 confirmedTarget`
 
 ### REQ-04：Linux 路径按设置映射且仅作用于消息区
 - 状态：`active`
@@ -124,8 +152,8 @@
   3. 界面出口（146-N 裁定）：`client/gesture.ts` Ctrl+点击不存在分支的提示无外部 `error.message`，其目标路径 `${resolved.path}`、`origin` 中的 `${linuxPath}` 与 `${resolved.path}`、固定标题/错误码原样显示，不整条过 `sanitizeUiError`；打开失败 catch 只对**外部原因** `sanitizeUiError(reason)`（共享 mode `all`、`redactEmails:true`，保留占位 `[路径已隐藏]`/`~`/`[邮箱已隐藏]`/`[REDACTED]`），随后拼接原样 `origin` 的映射前后路径与固定标题。`client/toast.tsx` 的已挂载 host `api.error(message)` 不再二次整体脱敏（否则会再次遮掉可见路径）；已核对 `show` 的全部生产调用者仅 `index.client.ts` 的 `showError: message => toast.show(message)`，其唯一生产调用者是 `gesture.ts` 的上述组装结果；任何未来直接传外部错误文本的调用者必须自行先脱敏。无桥 `console.warn` 仍整行经 `sanitizeUiLogLine`。`client/settings.tsx` 宿主 `saveError` 仍经 `sanitizeUiError`。保留 `标题\ndetail` 换行、固定中文文案与失败原因；设置页/映射的功能性路径值和本地固定校验文案不入脱敏；可执行确认框展示“将用系统默认程序打开可执行文件”的程序路径仍为显式功能例外。
   4. 端到端回归：D144 日志/外部原因用例按新契约更新（缺失文件提示显示原样目标路径；toast host API 原样转发组装文案；无桥日志整行脱敏；设置页 saveError 仍脱敏），新增 D146-CE-01 映射失败用例——真实 `showError` 输出同时包含换算前 Linux 路径与换算后 Windows 路径（打开失败分支与缺失 Ctrl+点击分支），而外部原因里的 `Program Files (x86)`/撇号路径/邮箱/`PGPASSWORD=…` 仍为占位符、零原文残留；真实无头浏览器用例同时验证可见目标、映射前后路径像素可见及外部原因零泄漏。
   5. **生产脱敏漏斗普通邮箱回归（CCE-03/X-01，派单 207-D）**：已核验 `shared/ui-error.ts` 的 `sanitizeUiError`（`mode:"all", redactEmails:true`）与 `sanitizeUiLogLine`（`mode:"all", redactEmails:true, maxLength:800`）及薄委托 `server/log-sanitize.ts` 的 `sanitizeLogLine` 均走共享权威 `redactPrivateText`；新增用例从生产导出直接输入普通邮箱 `alice@example.com`、带 `+tag` 的 `bob.smith+tag@corp.example.org`（含 `: note` 后缀），断言三者输出均为 `[邮箱已隐藏]` 占位且保留 `git config user.email failed for` / `contact` / `plain` 等诊断上下文、无 `@` 与邮箱片段残留；同一外部原因同时含 `first.last@example.com` 与主目录绝对路径时，邮箱占位可读且路径仍被遮。既有 D144-CE-03/D146-CE-01 的真实 `showError` 邮箱断言保持通过。
-  6. **句末标点邮箱与资源名/版本回归（派单 215-B，同步 213-M 共享脱敏母版）**：`sync-gates --apply --repos ctrl-click-explorer` 同步 `shared/private-text-redaction.ts` 与 353 条 `tests/fixtures/path-redaction-vectors.json`，本仓 `shared/ui-error.ts` 继续只配置共享权威、无本地正则。`sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对 `Failed for alice@example.com.`、`SMTP rejected alice@example.com.`、`alice@example.com.`、`**alice@example.com.**`、`mail alice@example.com-` 整封遮为 `[邮箱已隐藏]` 并保留外部句点/连字符/Markdown 包裹；`icon@2x.webp`、`assets/icon@2x.png`、`left-pad@1.3.0-rc` 及二者混排原样保留不误遮；对 `sanitizeUiError` 与 `sanitizeUiLogLine`（严格 ≤800）扫描 0–300 字前缀零 `alice`/`example`/`@example`/`alice@` 明文或片段泄漏；`tests/fix-215b-email-redaction.test.mjs` 三条锁定。
-  7. **217-M 续同步与五类边界强回归（派单 218-B）**：`sync-gates --apply --repos ctrl-click-explorer` 将 `shared/private-text-redaction.ts`（SHA-256 `dbf9a776…`）与 353 条 `tests/fixtures/path-redaction-vectors.json` 同步为 217-M 根治版。`sanitizeUiError`、`sanitizeUiLogLine`、`sanitizeLogLine` 三出口精确输出并幂等：`SMTP rejected alice@example.com-please` → `SMTP rejected [邮箱已隐藏]-please`；`alice@example.中国`、`alice&bob@example.com`、`"alice ops"@example.com` → `[邮箱已隐藏]`；`联系 alice@例子.公司失败` → `联系 [邮箱已隐藏]失败`，尾词「失败」保留绝不被吞；`icon@2x.webp`、`left-pad@1.3.0-rc` 及句内形态原样可读，不出现任何误遮占位。`tests/fix-215b-email-redaction.test.mjs` 两条 218-B 强回归绑定如下。
+  6. **句末/连字符/资源倍率等 `@` 片段的现行契约（原 215-B，按 229-1 母版更新）**：`shared/ui-error.ts` 继续只配置共享权威、无本地正则，三出口 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 均经 229-1 母版。`Failed for alice@example.com.` → `Failed for [邮箱已隐藏]`、`SMTP rejected alice@example.com.` → `SMTP rejected [邮箱已隐藏]`、`alice@example.com.` 与 `**alice@example.com.**` → `[邮箱已隐藏]`、`mail alice@example.com-` → `mail [邮箱已隐藏]`：句点、连字符、星号不在固定闭集分隔符内，随整段遮蔽；`icon@2x.webp`、`assets/icon@2x.png` 与 `clip@2x.mov` 等资源倍率写法整段遮为 `[邮箱已隐藏]`，合法 P2 包坐标 `left-pad@1.3.0-rc` 保持可读。旧“保留外部标点、资源名不误遮”期望由 229-1 隐私默认取代，详见 REQ-14。`tests/fix-215b-email-redaction.test.mjs` 保留对 `sanitizeUiError` 与 `sanitizeUiLogLine`（严格 ≤800）0–300 字前缀扫描，三出口零 `alice`/`example`/`@example`/`alice@` 明文或片段泄漏及敏感资源片段零泄漏断言。
+  7. **连字符/IDN/引号 local-part/紧邻中文的现行闭集边界（原 218-B，按 229-1 母版更新）**：`sanitizeUiError`、`sanitizeUiLogLine`、`sanitizeLogLine` 三出口精确输出并幂等：`SMTP rejected alice@example.com-please` → `SMTP rejected [邮箱已隐藏]`；`alice@example.中国`、`alice&bob@example.com`、`"alice ops"@example.com` → `[邮箱已隐藏]`；`联系 alice@例子.公司失败` → `联系 [邮箱已隐藏]`，紧邻中文无分隔符属同一 `@` 片段并一并遮蔽；`icon@2x.webp`、`Cannot decode icon@2x.webp` → `[邮箱已隐藏]`/`Cannot decode [邮箱已隐藏]`，而 `left-pad@1.3.0-rc` 及合法 P2 句内坐标保持可读。旧“`-please`/尾词失败保留、icon 不误遮”期望由 229-1 取代；`tests/fix-215b-email-redaction.test.mjs` 更新后的 215-B/218-B 回归绑定如下。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/log-sanitize.test.mjs` :: `sanitizeLogLine redacts Bearer`
@@ -136,11 +164,11 @@
   - `tests/redaction-regression.test.mjs` :: `D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and a PGPASSWORD value in the external reason but keeps the failure reason`
   - `tests/redaction-regression.test.mjs` :: `D146-CE-01: mapped-path failures show both the clicked Linux path and mapped Windows path, while external other paths/email/credentials stay hidden`
   - `tests/redaction-regression.test.mjs` :: `207-D CCE-03: production sanitizeUiError and sanitizeUiLogLine redact ordinary email addresses`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE: sanitizeUiError masks sentence-final alice@example.com. forms and keeps surrounding text/punctuation`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE: sanitizeUiError keeps non-email icon@2x.webp and left-pad@1.3.0-rc readable`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE under 229-1: sanitizeUiError masks sentence-final and punctuation-glued @ spans as one whole closed-set span`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE under 229-1: asset-like @ spans mask whole while valid P2 package coordinates remain readable`
   - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE: sanitizeUiError and sanitizeUiLogLine leak no plaintext or fragment across a 0–300 prefix scan`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `218-B CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine mask hyphen-suffix, IDN, ampersand and quoted-local emails exactly`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `218-B CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine keep icon@2x.webp and left-pad@1.3.0-rc readable`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `218-B CCE under 229-1: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine mask hyphen-suffix, IDN, ampersand, quoted-local and glued Chinese text whole`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `218-B CCE under 229-1: icon asset-like @ spans mask whole; valid left-pad P2 coordinate stays readable`
   - `tests/ui-structure/toast-bridge.test.ts` :: `D144-CE-04: toast bridge keeps assembled UI paths for the host toast but redacts the whole no-bridge log line`
   - `tests/ui-structure/settings-structure.test.ts` :: `D144-CE-05: a host saveError with private paths and a prefixed credential is funneled, reason kept`
   - `tests/ui-e2e/verify-ui.mjs` :: `D146-N: 真实通知条保留目标与映射路径，仅外部原因中的其他路径/邮箱/凭据脱敏且像素可见`
@@ -171,6 +199,7 @@
 
 ### REQ-10：派单 220-A 阶段二 220-M 共享脱敏母版同步、444 向量与真实出口回归
 - 状态：`active`
+- 后续母版说明：本条记录 220-M 当时的同步与验收；其中“中文后缀保留字面、资源名可读”等旧期望已被 229-1 共享母版取代，现行脱敏契约、560 条向量与回归见 REQ-14，历史记录原文保留。
 - 来源：用户原始指令（2026-12-24 派单 220-A 阶段二；母版 `private-text-redaction.ts` SHA-256 `f165b1e5…`、`path-redaction-vectors.json` SHA-256 `a711ddcb…` 共 444 条）。**未发版**：仅推 `origin dev`，不改 main/tag/版本号（保持 `0.5.4`）。
 - 原始需求：同步 220-M 共享脱敏母版与 444 条向量；真实生产出口 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对引号内含 @、域字面量、中文后缀保留“优化”、`.mov` 真 TLD 遮蔽、`clip@2x.mov` 资源名保留给出精确且幂等输出；旧 217-M 副本先红后同步转绿；需求档案结构/字节回归保持绿。
 - 验收场景与真实宿主契约：
@@ -183,6 +212,7 @@
 
 ### REQ-11：派单 224-B 阶段一+阶段二 8.3 短名可执行真实判定、外部错误/最终提示有界与 224-M 母版同步
 - 状态：`active`
+- 后续母版说明：本条记录 224-B 当时的同步与验收；其中 prerelease/资源字面可读等旧脱敏期望已由 229-1 母版取代，现行脱敏契约见 REQ-14；8.3 短名、确认目标与有界提示的现行要求见 REQ-03、REQ-12。
 - 来源：用户原始指令（2026-12-24 派单 224-B 阶段一/阶段二，依据 `artifacts/self-check-204/final-zero-224-z2.md` CCE-01/CCE-02、224-M 定稿母版与 `fix-224b` 红绿证据）。**未发版**：阶段二仅提交并推送 `origin dev`，不改 main/tag/版本号（保持 `0.5.4`），不安装或重载插件。
 - 原始需求：Windows NTFS 8.3 短文件名别名（如 `MACRO~1.DOC` 指向真实 `macro-enabled-document.docm`）不得绕过可执行/宏文档打开前确认；不改变返回与实际打开的路径（避免影响 subst、映射盘、符号链接），由服务端用 `realpath.native` 取真实长文件名并计算“字面路径或真实路径任一为可执行类型”的判断，真实路径取不到且文件名像 8.3 短名（含 `~数字`）时也必须确认；解析结果返回该判断与真实文件名，客户端据此弹确认并显示真实文件名，服务端打开时独立重算、不信客户端字段；UI 外部错误原因先经共享母版脱敏再截断，上限 1000 字并带 `…[truncated]` 截断标记，最终 toast/定位提示文案也有界。
 - 验收场景与真实宿主契约：
@@ -193,57 +223,57 @@
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: real NTFS 8.3 short name of a macro-enabled document requires confirmation on both resolve and open`
-  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: real path executable also triggers when the literal path is not executable, and the real filename is shown`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: real path executable also triggers when the literal path is not executable, and both names are shown`
   - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: cancelling the short-name confirmation never opens anything`
-  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: when realpath.native cannot resolve the target, a short-name-like basename (contains ~digits) still requires confirmation`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: when realpath.native fails, short-name-like names and ordinary text both fail closed to confirmation`
   - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: literal executable remains guarded even if the resolved real path is not executable`
   - `tests/fix224b-cce.test.mjs` :: `CCE-02 224-B: sanitizeUiError redacts first then truncates neutral external reasons to <= 1000 chars with a truncation marker`
   - `tests/fix224b-cce.test.mjs` :: `CCE-02 224-B: installClickExplorer final toast message stays bounded and keeps the fixed title + marker for a huge external reason`
   - `tests/fix224b-cce.test.mjs` :: `CCE-02 224-B: the missing-target Ctrl+click prompt is bounded even for an extreme target path`
   - `tests/ui-e2e/verify-ui.mjs` :: `224-B CCE-01/02：服务端真实路径判定驱动确认并显示真实文件名；超长外部原因 toast 有界且像素可见`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `224-M CCE: mixed-script IDN, punycode, version-prefixed domains and com1-like labels mask whole; non-email prerelease versions stay readable`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `228-B/228-M CCE: the synced shared vector fixture carries all 487 entries including the 224-M and 228-M regressions`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `224-M CCE under 229-1: mixed-script IDN, punycode, version-prefixed domains and com1-like labels mask whole; only valid P2 package coordinates stay readable`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
 
-### REQ-12：派单 228-B 阶段一 宏放映 `.ppsm`、字面/实际路径透明告知、有优先级的有界提示、尾分隔符可执行兜底与目录不误确认
+### REQ-12：确认提示的路径透明、有界提示、宏格式与目录不误确认
 - 状态：`active`
-- 来源：用户原始指令（2026-12-24 派单 228-B 阶段一，依据 `artifacts/self-check-204/final-zero-227-z2.md` CCE-F1..F5 终审立项）。**阶段一仅改工作树**：不提交、不推送、不改版本号/main/tag、不发版、不安装或重载插件、不改 `scripts/` 与共享脱敏母版/向量夹具（保持 `0.5.4` / `0.22.4`）。
-- 原始需求：确认清单补齐启用宏的 PowerPoint 放映 `.ppsm` 并写清 Visio/Access 明示边界；可执行确认框与未确认 RPC 错误始终展示实际打开的字面路径，真实目标与字面路径规范化比较不同时同时展示两者；外部错误提示不再无优先级前缀截断到 1000，而是先为固定标题与映射 `origin` 预留预算，仅剩余预算交给先脱敏后截断的外部原因，极端超长路径单独保底限长仍保留关键路径与指引；`realpath.native` 失败时带尾分隔符/空白的可执行或宏文档名仍需确认；名称为可执行扩展名的目录不再弹可执行确认。
+- 来源：2026-12-24 评审确认保留的确认体验要求；原实现中的危险扩展名清单、`executable` 字段与 `confirmed` 布尔已被 REQ-03 的无状态确认协议取代，以下行为在最终协议下继续成立。
+- 原始需求：启用宏的 Office 格式必须要求确认，Visio 宏绘图与 Access 也不再排除；确认框始终先展示实际交给默认程序的字面路径，规范名不同时同时展示真实文件；外部错误提示先脱敏、为固定标题和映射说明预留预算、总长有界且不挤掉用户映射信息；无法取得规范路径或带尾分隔符时仍保守确认；目录不误弹确认。
 - 验收场景与真实宿主契约：
-  1. **CCE-F1 宏启用 Office 矩阵与边界**：`shared/executable.ts` `EXECUTABLE_EXTENSIONS` Office 组加入 `.ppsm`，与 `.docm/.dotm/.xlsm/.xltm/.xlam/.pptm/.potm/.ppam/.sldm/.xlsb` 同组受保护；宏启用格式大小写、尾随点/空格/尾分隔符变体均判可执行，现代无宏 OOXML（`.docx/.xlsx/.pptx`）、无宏放映（`.pps/.ppsx`）及旧式二进制/模板/加载项仍按明示决策不列入；Visio 宏绘图 `.vsdm/.vssm/.vstm` 与 Access `.accdb/.accde` 明确不纳入、不声称覆盖，维护者需单独决策才可纳入并须同步代码注释、OVERVIEW、REQUIREMENTS 与测试矩阵。既有 `executable-docs` 的「OVERVIEW 逐项列出代码集合 + 五组一致」断言保持并覆盖新格式。
-  2. **CCE-F2 字面路径优先 + 实际目标透明**：`shared/executable.ts` 提供 `isSameExecutableTargetPath`/`formatExecutableTarget`，按 Windows 规范化（去扩展前缀、统一分隔符、解析 `.`/`..`、忽略尾分隔符与大小写）比较；`client/gesture.ts` 确认框固定为「将用系统默认程序打开可执行文件：\n<字面 resolved.path>」，仅当 `resolved.realPath` 存在且规范化后不同才追加「（实际文件：<realPath>）」；`server/open-path.ts` 未确认拒绝文案「打开可执行文件需要先在界面中确认：<字面路径>[（实际文件：…）]」同口径。真实 NTFS 8.3 短别名 `.DOC→macro-enabled-document.docm`、`.EXE→quarterly-report.execonfig`、真实文件符号链接 `report.exe→really-a-benign-notes.txt` 与普通 `.exe` 四类均验证 `probeLocalPath`、未确认拒绝零 `launch`、确认后 `launch`/返回仍为字面路径；客户端行为测试覆盖双向别名、普通 `.exe` 仅显示字面路径、大小写/分隔符/`..`/尾分隔符等价与旧宿主缺省 `realPath`；真实无头浏览器确认框渲染并断言同时可见字面与实际路径、取消零打开、普通 `.exe` 不重复显示实际文件。
-  3. **CCE-F3 有优先级的有界提示**：`shared/ui-error.ts` `sanitizeUiError(message, maxLength = 1000)` 支持自定义上限，始终先脱敏后截断、marker 计入上限、默认仍 1000、非正预算返回空串；`client/gesture.ts` 打开失败提示先预留固定标题「无法用系统默认程序打开\n」与 `origin`（Linux 点击路径、映射后 Windows 路径、调整映射指引原样不二次脱敏），普通 `origin` 完整保留（预算上限 700 字），仅极端超长路径各自按首尾保留 + `…[truncated]` 限长且指引不丢；剩余预算交给 `sanitizeUiError(reason, budget)`，外部原因中的其他路径/邮箱/凭据脱敏占位仍保留，总长严格 ≤1000。Ctrl+点击缺失提示同样先保留固定标题/错误码与 `origin`、目标路径独立首尾限长，极端路径不再挤掉映射指引。脚本覆盖自定义上限、跨边界邮箱先脱敏、超长中性/敏感原因、极端映射路径与直接超长目标路径；真实无头浏览器断言超长外部原因及极端映射路径通知条像素可见、总长 ≤1000、标题/完整或关键 `origin`/指引保留且敏感片段零泄漏。
-  4. **CCE-F4 尾分隔符/空白可执行兜底**：`shared/executable.ts` `isExecutablePath` 取 basename 前先剥离尾部 `[\\/]+` 与尾随空白（再做 Win32 尾随点/空格剥离），`server/local-path.ts` `judgeExecutable` 的 `shortNameSuspicious` 对去尾分隔符/空白后的基名判 `~\d`。注入 `realpath.native` 抛 EACCES 时真实 NTFS 文件 `setup.exe\`、`setup.exe/`、`macro-enabled-document.docm\` 与短名样式 `MACRO~1.DOC\` 均判 `executable: true`、`realPath: null`，未确认 `openLocalPathWithDeps` 拒绝且零 `launch`；普通 `report.txt\` 不被过度确认。
-  5. **CCE-F5 目录不误弹确认**：`client/gesture.ts` 可执行判定改为 `resolved.kind === "file" && (resolved.executable === true || isExecutablePath(resolved.path))`；目录名 `release.exe`/`build.cmd`/`macro.DOCM` 由服务端返回 `kind:"directory", executable:false` 时客户端不弹确认、`openPath` 收到字面路径且 `confirmed:false`；真实文件 `release.exe` 仍弹确认。真实无头浏览器点击名为 `release.exe` 的目录直接按目录打开且确认真实 DOM 框不存在。
+  1. **宏格式与边界**：按用户 2026-12-24 决定的 allowlist 策略（已知安全类型直接打开，其余一律先确认），`.ppsm` 与 `.docm/.dotm/.xlsm/.xltm/.xlam/.pptm/.potm/.ppam/.sldm/.xlsb` 均不在 `DIRECT_TYPES`，一律确认；`.vsdm/.vssm/.vstm` 与 `.accdb/.accde` 也不再排除，一律确认。现代无宏 OOXML（`.docx/.xlsx/.pptx`、无宏放映 `.pps/.ppsx`）直接打开；旧式二进制 `.doc/.xls/.ppt/.dot/.xlt/.pot/.xla/.ppa` 仅作为显式豁免：字面名与规范名都在豁免集时直接打开，`.doc` 别名指向 `.docm` 仍确认。OVERVIEW 与 REQUIREMENTS 说明这些边界。
+  2. **字面路径与真实文件透明告知**：`shared/target-display.ts` 按 Windows 路径规范化比较字面路径与 `realPath`；确认框第一行“将用系统默认程序打开此文件：”，接着字面 `path`，仅当 `realPath` 不同才追加“（实际文件：<realPath>）”，末行“该类型可能会执行代码”。服务端要求确认的提示复用同一路径格式。真实 NTFS 8.3 `.DOC→macro-enabled-document.docm`、`.EXE→quarterly-report.execonfig`、真实文件符号链接 `report.exe→really-a-benign-notes.txt` 与普通 `.exe` 均经 `captureTarget`、未确认拒绝零启动、确认后以字面 `path` 启动验证；客户端确认后取消零打开 RPC，接受回传 `path` 与展示的实际目标 `confirmedTarget`；普通 `.exe` 只显示一行。
+  3. **有优先级的有界提示**：`shared/ui-error.ts` 的 `sanitizeUiError(message,maxLength=1000)` 始终先脱敏后截断，标记计入上限，默认 1000，非正预算返回空串；打开失败提示先为固定标题与映射 `origin`（Linux 点击路径、换算 Windows 路径、调整指引原样不二次脱敏）预留预算，普通 `origin` 完整保留，极端超长路径各自首尾限长仍保留关键路径与指引，剩余预算交给脱敏后的外部原因，总长不超过 1000；Ctrl+点击缺失提示同样保留标题/错误码/关键路径与指引。
+  4. **规范路径失败与尾装饰保守确认**：`realpath.native` 失败时文件 `realPath:null`、`reason:"canonical-unresolved"`，无论字面扩展名是 `.exe`、`.doc`、`.txt` 还是 `MACRO~1.DOC` 均先确认；`setup.exe\`、`setup.exe/`、`macro-enabled-document.docm\` 等尾分隔符输入清理为无尾分隔符字面 `path` 后仍按扩展名确认，确认后启动清洁字面路径而非真实长名。正常取得规范名的普通 `.txt` 直接打开。
+  5. **目录不误确认**：名称以可执行扩展名结尾的目录（`release.exe`、`build.cmd`、`macro.DOCM`）由服务端返回 `kind:"directory"`、`decision:"direct"`、`reason:"directory"`、`realPath:null`，客户端不弹确认且只传 `path`，服务端 fresh 仍为目录时按目录启动；同名真实文件仍确认。
 - 验证级别：`auto`
 - 自动化验证：
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F1: .ppsm joins the guarded macro-enabled Office registry with the full macro format matrix`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F1 docs: OVERVIEW and REQUIREMENTS document .ppsm and the explicit Visio/Access boundary`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F1: .ppsm and the full macro-enabled Office matrix require confirmation; none are in the direct table`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F1 docs: OVERVIEW and REQUIREMENTS describe macro formats, direct types, The legacy exemption and Visio/Access confirmation`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client .DOC 8.3 alias to .docm: literal path first and the real file too`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client .EXE 8.3 alias to .execonfig: literal path first and the real file too`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client .exe symlink to benign note: literal path first and the real file too`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client: an ordinary .exe whose real path normalizes to the literal shows only the literal path`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client: paths that differ only by Windows case/separator normalization count as the same target`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client: realPath null/absent (older host) still names the literal opened path`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real NTFS .DOC short alias of a macro-enabled document: probe, RPC refusal and confirmation show literal+actual, confirmed launch stays literal`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real NTFS .EXE short alias of an execonfig file: probe, RPC refusal and confirmation show literal+actual, confirmed launch stays literal`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real symlink: report.exe → really-a-benign-notes.txt is shown transparently in the confirmation and RPC refusal, and still opens literally after consent`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real NTFS: ordinary setup.exe shows only the literal path in both the confirmation and RPC refusal`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client: paths that differ only by Windows case/separator normalization count as the same display target`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 client: realPath null still names the literal path and sends it as confirmedTarget; incomplete old-host data fails closed`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real NTFS .DOC short alias of a macro-enabled document: both names shown, confirmed launch stays literal`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real NTFS .EXE short alias of an execonfig file: both names shown, confirmed launch stays literal`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real symlink: report.exe → really-a-benign-notes.txt is shown transparently and still opens literally after consent`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F2 real NTFS: ordinary setup.exe shows only the literal path and still launches the literal fresh path`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F3 sanitizeUiError: custom maxLength caps after redaction (default stays 1000)`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F3 installClickExplorer: a very long external reason is sanitized within its own budget and the complete origin survives; total <= 1000`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F3 installClickExplorer: extreme mapped paths are bounded separately with key path head/tail + guidance kept and reason still has budget`
   - `tests/fix228b-cce.test.mjs` :: `CCE-F3 Ctrl+click missing target: an extreme mapped path keeps title, both paths head/tail, guidance and stays bounded`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F4 shared isExecutablePath: trailing separators and whitespace are stripped before reading the basename`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F4 real NTFS: injected realpath EACCES still marks trailing-separator setup.exe and macro document names executable and unconfirmed opens launch nothing`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F5 client: directory named release.exe / build.cmd opens without the executable confirmation`
-  - `tests/fix228b-cce.test.mjs` :: `CCE-F5 client: a real FILE named release.exe still asks; kind=file is the deciding boundary`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F4: trailing separator is cleaned before policy and still requires confirmation when realpath fails`
+  - `tests/fix228b-cce.test.mjs` :: `CCE-F5 client: directory named release.exe / build.cmd opens without confirmation; a real file still asks`
+  - `tests/ui-e2e/verify-ui.mjs` :: `224-B CCE-01/02：服务端真实路径判定驱动确认并显示真实文件名；超长外部原因 toast 有界且像素可见`
   - `tests/ui-e2e/verify-ui.mjs` :: `228-B CCE-F2：真实浏览器确认框同时展示字面打开路径与实际真实文件，普通 .exe 只展示字面路径`
   - `tests/ui-e2e/verify-ui.mjs` :: `228-B CCE-F3：真实通知条面对超长外部原因与极端映射路径仍保留标题、完整/关键 origin 与指引，总长≤1000 且敏感信息零泄漏`
   - `tests/ui-e2e/verify-ui.mjs` :: `228-B CCE-F5：真实浏览器点击名为 release.exe 的目录不弹可执行确认，直接按目录打开`
 
-- 旧断言/夹具契约更新说明（逐条）：① `tests/gesture.test.mjs` 默认 `resolvePath` 替身原对任意路径返回 `kind:'directory'`，与真实服务端对存在的 `app.exe`/`.bat` 等文件返回 `kind:'file'` 不符，旧断言依赖已废止的“不区分 kind 一律确认”；按 CCE-F5 只把该默认替身改为 `kind:'file'`，全部既有断言（确认次数、取消零启动、超时后确认、`confirmed` 标记、非可执行不确认）原样保留，未删除或削弱任何断言。② `tests/doc-structure.test.mjs` 仅因新增最新 `228-B` 变更记录更新排序期望（`ordered[0]=228-B`，原 `224-B/220-A/218-B` 相对顺序断言整体后移一位并全部保留，另加 228-B 位于 224-B 之前的顺序断言）；`doc-structure` 两条与 `executable-docs` 四条均保持全绿。③ `tests/fix224b-cce.test.mjs` 未改一字全部保持通过；本轮仅在其真实浏览器同名用例追加“同时可见字面路径/实际文件”断言（只加强不削弱）。
+- 旧断言与测试替身更新说明：旧 `isExecutablePath` 纯布尔测试迁入 `server/target-policy.ts` 的 `classifyTarget` 行为矩阵；`gesture.test.mjs` 的 resolve 替身改为返回服务端新快照字段，`openPath` 第二参数由布尔 `confirmed` 改为 `confirmedTarget`；`open.test.mjs`、`ads-stream.test.mjs`、`fix224b-cce.test.mjs` 的打开调用由 `{path,confirmed:true}` 改为带真实或注入目标 `{path,confirmedTarget}`；注入 `realpath.native` EACCES 时普通 `report.txt` 的旧期望“直开”改为 fail-closed 确认，确认后仍启动清洁字面路径；`fix228b-cce.test.mjs` 保留宏矩阵、字面+实际透明、有界提示、尾分隔符保守确认与目录不误确认行为，但按新统一文案、新确认目标回传和一次性 `stat` 降级重写断言；`ui-e2e/fixture.tsx` 与 `verify-ui.mjs` 记录 `{path,confirmedTarget}` 并断言新文案，旧 `.exe` 夹具仍验证真实像素确认框、取消零启动、接受回传实际目标。
 
 ### REQ-13：派单 228-B 阶段二 同步 228-M 母版、PEM 私钥整块脱敏三出口回归与 487 向量契约更新
 - 状态：`active`
+- 后续母版说明：本条记录 228-M 当时的同步与 487 向量契约；228-M PEM 三出口回归仍由下方测试锁定并在 229-1 母版上继续通过，但当前母版与向量已升级为 229-1 的 560 条，现行契约见 REQ-14，历史计数原文保留。
 - 来源：用户原始指令（2026-12-24 派单 228-B 阶段二；228-M 定稿母版与 `fix-228m/report-228m.md`，在本仓 228-B 阶段一已审核通过的工作树上普通提交推送 `origin dev`）。**不发版**：不改版本号/main/tag，不安装或重载插件，保持 `0.5.4` / `0.22.4`。
 - 原始需求：只对 `archived-session-cleanup,ctrl-click-explorer,paseo-mobile-file-open` 执行 `node scripts/sync-gates.mjs --apply --repos ...` 同步 228-M 母版，不改其他仓；更新受影响向量计数与文档；各仓补 PEM 私钥整块遮蔽回归；不削弱旧断言；CCE 本轮按派单只跑 typecheck、build:check、check-requirements、check-docs、check-log-sanitize、sync check 与受影响定向测试，全量 `npm test` 留待派单 229 整体重写后、发版前必跑。
 - 验收场景与真实宿主契约：
@@ -254,17 +284,49 @@
 - 自动化验证：
   - `tests/fix228b-stage2-redaction.test.mjs` :: `228-B stage2 CCE: all three redaction exits replace a full PEM private-key block including its short final line with one [REDACTED]`
   - `tests/fix228b-stage2-redaction.test.mjs` :: `228-B stage2 CCE: unclosed/truncated PEM header is fail-closed on every exit; public CERTIFICATE material is not over-redacted`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `228-B/228-M CCE: the synced shared vector fixture carries all 487 entries including the 224-M and 228-M regressions`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
+
+### REQ-14：同步 229-1 共享私有文本脱敏母版、闭集 `@` 整段遮蔽与 560 条向量契约
+- 状态：`active`
+- 来源：用户 2026-12-24 放行“同步新脱敏母版 + 最终全量门禁 + 推送 `origin/dev`”——在 `paseo-plugins-repos` 仅对 `ctrl-click-explorer` 执行 `node scripts/sync-gates.mjs --apply --repos ctrl-click-explorer`；新母版与向量取自 `scripts/templates/private-text-redaction.ts`、`scripts/templates/path-redaction-vectors.json`，未修改 `scripts/` 或其他仓库。**不发版**：仅普通提交推 `origin/dev`，不改 `main`/tag、不改版本号（保持 `0.5.4` / SDK `0.22.4`）、不安装或重载插件。
+- 原始需求：精准同步 229-1 共享脱敏母版与共享向量；CCE 三个生产出口（`sanitizeUiError`、`sanitizeUiLogLine`、`sanitizeLogLine`）经新母版给出更强隐私默认行为；若旧测试期望与新母版契约冲突，按新契约更新期望，但严禁删减或弱化任何隐私 `mustNotContain`/片段零泄漏断言；同步需求档案，随后在最终内容上跑全套门禁与全量 `npm test`，正常提交并推送 `origin/dev`。
+- 验收场景与真实宿主契约：
+  1. **精准同步与哈希一致**：仅 `ctrl-click-explorer/shared/private-text-redaction.ts` 与 `ctrl-click-explorer/tests/fixtures/path-redaction-vectors.json` 被 `sync-gates --apply --repos ctrl-click-explorer` 改写为新模板；母版 76039 字节、SHA-256 `9d6bbd5908d114576a0000bad11bc152cc5340b36534bab1ad11eb31aa84fd12`；向量 189542 字节、SHA-256 `dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d`，与模板逐字节一致。同步未改 `scripts/` 或其他仓库。
+  2. **229-1 隐私契约**：邮箱/`@` 遮蔽恒开，`redactEmails:false` 仅为源码兼容被忽略，不再关闭邮箱脱敏；任何两侧有非分隔内容的 `@` 片段按固定闭集整段遮为一个 `[邮箱已隐藏]`。ASCII 分隔符为 `, ; : < > ( ) [ ] "` 及右侧反引号，中文分隔符为 `，。；：、！？（）【】「」『』《》“”‘’…`；句点、连字符、星号、斜杠、与号、反引号（左侧）、撇号、竖线、花括号、反斜杠和中国/外文紧邻文字不在分隔符内，随整段一并遮蔽。`(@Override)`、`@scope/pkg` 两侧不齐不遮。仅整个片段为合法小写 ASCII npm 风格 P2 包坐标 `[@scope/]name@v?MAJOR.MINOR.PATCH[-prerelease][+build]` 且带 `+build` 或末标签按语法不可能是委派 TLD（全数字或含 ASCII 数字且不以 `xn--` 开头）时保留字面。`NON_EMAIL_ASSET_TLDS`/`PRERELEASE_VERSION_WORDS` 仅为空的兼容导出，不再参与分类；固定字符串占位符被尊重，旧回调不执行并回退默认占位。
+  3. **CCE 出口实测定界**：新母版下 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对 `Failed for alice@example.com.` → `Failed for [邮箱已隐藏]`、`**alice@example.com.**` → `[邮箱已隐藏]`、`SMTP rejected alice@example.com-please` → `SMTP rejected [邮箱已隐藏]`、`联系 alice@例子.公司失败` → `联系 [邮箱已隐藏]`、`icon@2x.webp`/`clip@2x.mov` → `[邮箱已隐藏]`、`SMTP rejected alice@example.vermögensberater.` → `SMTP rejected [邮箱已隐藏]`、`alice@example.xn--vermgensberater-ctb` → `[邮箱已隐藏]`；合法 P2 坐标 `left-pad@1.3.0-rc`、`pkg@1.2.3-rc`、`tool@v2.0.0-alpha.rc2`、`pkg@1.2.3-alpha` 保留，非法/真实域形状如 `pkg@1.2.3-alpha.beta`、`pkg@release-1.3.0-rc.example.com`、`pkg@1.2.3-rc.dev` 整段遮蔽。三出口结果一致、幂等且无地址/资源/IDN 片段泄漏。
+  4. **向量与回归更新不弱化隐私**：共享向量由 487 条扩为 560 条（`revision:"229-1"`，`originalVectorCount:487`、`appendedVectorCount:73` 条 `d229-*`、`supersededPlaceholderNegativeCount:32`）；旧隐私 `mustNotContain` 全部保留，仅 32 条与真实遮蔽冲突的旧占位符反断言移入 `supersededMustNotContain` 并反转期望。`tests/fix-215b-email-redaction.test.mjs` 保留 `assertNoEmailFragment` 的 `alice/example/@example/alice@` 令牌、0–300 前缀扫描的三出口无明文/片段断言和全部敏感片段零泄漏检查；仅把已失效的“资源名/预发布/中文后缀保持可读或部分吞并”旧期望改为更强的新实际输出，并将合法 P2 正例与真实域负例分开锁定。新增 `tests/fix229-1-redaction.test.mjs` 锁定母版/向量 SHA-256、`redactEmails:false` 被忽略、闭集整段遮蔽与 P2 边界；`redaction-regression.test.mjs`、`fix228b-stage2-redaction.test.mjs`、`log-sanitize.test.mjs` 与全量套件在原断言下通过。
+  5. **文档与最终交付**：`REQUIREMENTS.md` 新增本条、更新最后更新、REQ-10/REQ-11/REQ-13 后续母版说明与测试绑定、非目标与变更记录；`OVERVIEW.md` 的 Unreleased 记录同步实际母版行为与提交状态，保持版本 `0.5.4`。最终提交上运行 `npm run typecheck`、`npm run build:check`、`node scripts/check-host-compile.mjs --managed-install`、直跑 `npm test`（全量单测含真实浏览器）、`npm run check:requirements`、`npm run check:docs`、`npm run check:log-sanitize`、`node scripts/sync-gates.mjs --check --repos ctrl-click-explorer`（0 violations），所有日志存仓库外 `artifacts/self-check-204/fix-229-4/cce/`；正常提交（无绕过参数）并推送 `origin/dev`，以 `git ls-remote origin refs/heads/dev` 回读一致且工作树干净。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/fix229-1-redaction.test.mjs` :: `229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte`
+  - `tests/fix229-1-redaction.test.mjs` :: `229-1 CCE: redactEmails:false no longer disables e-mail masking; @ spans mask whole under the closed delimiter set`
+  - `tests/fix229-1-redaction.test.mjs` :: `229-1 CCE: only valid P2 package coordinates survive an @ span; real domains and pseudo-TLDs still mask whole`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE under 229-1: sanitizeUiError masks sentence-final and punctuation-glued @ spans as one whole closed-set span`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE under 229-1: asset-like @ spans mask whole while valid P2 package coordinates remain readable`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `215-B CCE: sanitizeUiError and sanitizeUiLogLine leak no plaintext or fragment across a 0–300 prefix scan`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `218-B CCE under 229-1: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine mask hyphen-suffix, IDN, ampersand, quoted-local and glued Chinese text whole`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `218-B CCE under 229-1: icon asset-like @ spans mask whole; valid left-pad P2 coordinate stays readable`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `220-M CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine handle quoted-@, domain-literal, Chinese suffix and .mov exactly`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `224-M CCE under 229-1: mixed-script IDN, punycode, version-prefixed domains and com1-like labels mask whole; only valid P2 package coordinates stay readable`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
+  - `tests/redaction-regression.test.mjs` :: `D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and a PGPASSWORD value in the external reason but keeps the failure reason`
+  - `tests/fix228b-stage2-redaction.test.mjs` :: `228-B stage2 CCE: all three redaction exits replace a full PEM private-key block including its short final line with one [REDACTED]`
 
 ## 非目标与显式取舍
 
 - 仅 Windows 桌面本机守护接管；浏览器/手机端/非 Windows 不启用（OVERVIEW 明示）。
-- 旧式二进制 Office（.doc/.xls/.ppt 等）不入可执行确认清单，宏风险交由 Office 信任中心（用户决策，OVERVIEW v0.4.9）。
-- Visio 宏绘图格式（`.vsdm/.vssm/.vstm`）与 Access 数据库（`.accdb/.accde`）当前明确不纳入确认清单，插件不声称覆盖；需维护者单独决策并同步代码/文档/测试矩阵（228-B CCE-F1）。
-- `confirmed` 为客户端防误点契约，非服务端鉴权边界（源码与 OVERVIEW 明示）。
-- 本次 51-D 仅推 dev，不发版、不改版本号、不动 main、不打 tag、不安装/重载插件或重启 Paseo。
+- 旧式二进制 Office（`.doc` `.xls` `.ppt` 及 `.dot` `.xlt` `.pot` `.xla` `.ppa`）保留显式豁免：字面名与规范名都属于豁免集时直接打开，宏风险交由 Office 信任中心；它们是用户既有决定下的显式豁免，不是“已知安全类型”。
+- Visio 宏绘图（`.vsdm` `.vssm` `.vstm`）与 Access（`.accdb` `.accde`）不在直开表，默认先确认；启用宏的 Office 文档（含 `.ppsm`）同样默认确认。
+- `confirmedTarget` 是确认框所见实际目标的防误点见证，不是服务端鉴权边界；服务端只做防误点复核，直接 RPC 调用方可自行解析并填写。
+- 确认之后同一路径的文件内容被替换或原地改写不拦截；直开文件不比较大小、修改时间、inode 或内容，正在写入的日志、源码等正常打开。`explorer.exe <path>` 最终解析的短暂窗口与客户端超时后服务端可能完成一次启动属已接受边界。
+- 用户已于 2026-12-24 决定直开策略为 allowlist：已知安全类型直接打开，其余一律先确认。该决定已生效并由 `ACTIVE_DIRECT_STRATEGY` 实现；策略集中在单一分类函数中，便于维护与审计，不改变解析、确认目标、协议或客户端。
+- 私有文本脱敏采用 229-1 共享母版的隐私默认：邮箱/`@` 遮蔽恒开，`redactEmails:false` 不再关闭；闭集 `@` 整段遮蔽优先于旧的“资源名、预发布版本或紧邻中文保持字面”取舍，合法 P2 包坐标是唯一按语法保留的例外。
 
 ## 需求变更记录
+
+- `2026-12-24`（同步 229-1 共享脱敏母版，基线 `dev` `3242812` / 版本保持 `0.5.4`、SDK `0.22.4`，与可执行文件确认重设计随同一次普通提交推送 `origin/dev`；不发版、不改 main/tag、不安装或重载插件）：在 `paseo-plugins-repos` 仅执行 `node scripts/sync-gates.mjs --apply --repos ctrl-click-explorer`，将 `shared/private-text-redaction.ts` 精准同步为模板 SHA-256 `9d6bbbd5908d114576a0000bad11bc152cc5340b36534bab1ad11eb31aa84fd12`（76039 字节），将 `tests/fixtures/path-redaction-vectors.json` 同步为模板 SHA-256 `dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d`（189542 字节）：`revision:"229-1"`、560 条（原 487 + 新 `d229-*` 73 条；32 条过时占位符反断言保存在 `supersededMustNotContain` 并翻转遮蔽期望），全部旧隐私 `mustNotContain` 保留。新母版隐私默认：任何两侧有非分隔内容的 `@` 片段按固定闭集整段遮为 `[邮箱已隐藏]`，`redactEmails:false` 仅兼容被忽略、邮箱遮蔽恒开；回调占位符不执行；仅合法 P2 包坐标保留字面。`tests/fix-215b-email-redaction.test.mjs` 按新母版更新失效的字面可读/标点保留期望——句点/连字符/星号/斜杠/紧邻中文不再部分外露，`icon@2x.webp`、`clip@2x.mov`、真实域形状的伪结尾与预发布样式整段遮蔽，合法 `left-pad@1.3.0-rc`/`pkg@1.2.3-rc`/`tool@v2.0.0-alpha.rc2` 保持可读；原 `assertNoEmailFragment` 令牌与 0–300 前缀扫描、全部隐私片段反断言零删减，旧计数/224-M 测试名同步更新，新增 `tests/fix229-1-redaction.test.mjs` 3 条锁定母版/向量哈希、恒开邮箱遮蔽、P2 边界。`REQUIREMENTS.md` 增 REQ-14、更新最后更新与 REQ-10/REQ-11/REQ-13 后续说明、绑定、非目标及本记录；`OVERVIEW.md` 更新 Unreleased。最终内容全套门禁与直跑 `npm test` 日志存 `artifacts/self-check-204/fix-229-4/cce/`（不入 Git）。
+
+- `2026-12-24`（可执行文件确认重设计，基线 `dev` `3242812` / 版本保持 `0.5.4`、SDK `0.22.4`，随本次普通提交推送 `origin/dev`；不发版、不改 main/tag、不重载插件；229-1 脱敏母版与向量同步见上条）：**用户于 2026-12-24 确认直开策略采用 allowlist（已知安全类型直接打开，其余一律先确认）；服务端唯一解析、单一分类函数、无状态确认所见目标**。删除 `shared/executable.ts` 的危险扩展名清单与客户端镜像；新增 `server/target-policy.ts`（`classifyTarget` 与当前生效的 `ACTIVE_DIRECT_STRATEGY`：实现用户确认的 allowlist；常见开发与工程文件、PDF/HTML/SVG、`.mjs`/`.cjs`、双名字均无扩展名文件直开；`.sh`、启用宏 Office、Visio 宏绘图、Access 一律确认；旧式 Office 显式豁免保留）与 `shared/target-display.ts`（Windows 路径比较、统一确认文案、固定拒绝消息）。`server/local-path.ts` 改为单次 `stat` + 文件可选一次 `realpath.native` 的 `captureTarget`，输出 `path/directory/kind/realPath/decision/reason`，删 `executable` 与 `inspectLocalPath`；`server/open-path.ts` 每次重新解析并分类：直开仅需 `path` 直接启动、不比较大小或修改时间，确认目标必须提供与 fresh 实际目标 Windows 等价的 `confirmedTarget` 才启动字面 `path`，缺目标要求确认、不等价提示目标已变化零启动，旧客户端仅 `confirmed:true` 提示刷新界面而直开类型不受影响；`client/gesture.ts` 只读服务端 `decision/reason/realPath`，确认框文案统一为“将用系统默认程序打开此文件”加目标路径、规范名不同时的实际文件与末行“该类型可能会执行代码”，取消零打开 RPC。新增 `tests/fix229-4-cce.test.mjs` 22 条（旧代码红基线 21 失败/1 通过→实现后全绿），迁移 `gesture/open/filesystem/ads-stream/fix224b-cce/fix228b-cce/executable-docs` 与真实浏览器替身及断言，保留 228-B 的宏格式、路径透明、有界提示、尾分隔符保守确认与目录不误确认回归。同步 OVERVIEW、REQ-03、REQ-12、非目标与本变更记录；证据见 `artifacts/self-check-204/fix-229-4/cce/`（不入 Git）。
 
 - `2026-12-24`（派单 228-B 阶段二，基线 dev `e82ae41` / v0.5.4，普通提交并推送 `origin dev`，不改版本号/main/tag、不发版/不重载插件）：经 `node scripts/sync-gates.mjs --apply --repos archived-session-cleanup,ctrl-click-explorer,paseo-mobile-file-open` 精准同步 228-M 定稿母版 `shared/private-text-redaction.ts`（`13a1fb26…`，PEM 整块/未闭合 fail-closed）与 `tests/fixtures/path-redaction-vectors.json`（`a494b1f3…`，487 条，新增 12 条 `d228m-*`）。新增 `tests/fix228b-stage2-redaction.test.mjs`：合成假 RSA PEM（含 12 字符短末行）经 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 整块单占位、零残片、幂等；未闭合 OPENSSH 截断三出口 fail-closed；公开 CERTIFICATE 保留可读。旧计数断言 `224-M CCE: ...475...` 按新契约更新为 `228-B/228-M CCE: the synced shared vector fixture carries all 487 entries including the 224-M and 228-M regressions`（487 + 原 d224-* + 新 d228m-* 代表性 ID），同步本文件绑定名；`tests/doc-structure.test.mjs` 仅因新增最新 228-B 阶段二记录更新排序期望并保留全部旧相对顺序断言。按派单本轮只跑 typecheck/build:check/check-requirements/check-docs/check-log-sanitize/sync check 与受影响定向测试；全量 `npm test`（含真实浏览器）明确留待派单 229 整体重写后、发版前必跑，本轮未跑。同步 OVERVIEW Unreleased 与本文件 REQ-13/最后更新；证据 `artifacts/self-check-204/fix-228b/stage2/`（不入 Git）。
 

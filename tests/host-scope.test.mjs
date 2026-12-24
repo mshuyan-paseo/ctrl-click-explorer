@@ -39,7 +39,7 @@ function fixture(desktopId='desktop-local',options={}){
     debug:m=>debugs.push(m),
     identityRoundDelaysMs:options.identityRoundDelaysMs??[0,0,0],
     ...(options.persistentReportRounds===undefined?{}:{persistentReportRounds:options.persistentReportRounds})};
-  const install=(id,identity=async()=>({serverId:id}))=>installClickExplorer({getDaemonIdentity:identity,openPath:async path=>opens.push({id,path}),resolvePath:async path=>({exists:true,path,directory:'C:\\work',kind:'file'}),
+  const install=(id,identity=async()=>({serverId:id}))=>installClickExplorer({getDaemonIdentity:identity,openPath:async path=>opens.push({id,path}),resolvePath:async path=>({exists:true,path,directory:'C:\\work',kind:'file',realPath:path,decision:'direct',reason:'known-inert'}),
     watchMappings:()=>{registrations.push(`watch:${id}`);return()=>registrations.push(`unwatch:${id}`);},
     registerLocalUi:()=>{registrations.push(`ui:${id}`);return()=>registrations.push(`unui:${id}`);},
     registerSettingsScreen:()=>{registrations.push(`settings:${id}`);return()=>registrations.push(`unsettings:${id}`);},
@@ -54,7 +54,7 @@ test('cleanup while identity loads cannot install a handler later',async()=>{con
 test('empty identities are not a match',async()=>{const f=fixture('');const dispose=f.install('');await settled();assert.equal(f.listeners.length,0);dispose();});
 test('only the desktop-local installation follows mappings and shows the settings screen',async()=>{
   const f=fixture();const calls=[];
-  const install=id=>installClickExplorer({getDaemonIdentity:async()=>({serverId:id}),openPath:async()=>{},resolvePath:async path=>({exists:true,path,directory:'C:\\work',kind:'file'}),
+  const install=id=>installClickExplorer({getDaemonIdentity:async()=>({serverId:id}),openPath:async()=>{},resolvePath:async path=>({exists:true,path,directory:'C:\\work',kind:'file',realPath:path,decision:'direct',reason:'known-inert'}),
    watchMappings:()=>{calls.push(`watch:${id}`);return()=>calls.push(`unwatch:${id}`);},
    registerLocalUi:()=>{calls.push(`ui:${id}`);return()=>calls.push(`unui:${id}`);}},f.surface);
   const remote=install('remote-host');const local=install('desktop-local');await settled();

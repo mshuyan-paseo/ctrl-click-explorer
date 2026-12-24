@@ -1,6 +1,6 @@
 import type { DomClickEvent, DomDocument, DomElement } from "./dom.ts";
 import { parseLinkTarget } from "../shared/local-path.ts";
-import { formatExecutableTarget, isExecutablePath } from "../shared/executable.ts";
+import { INVALID_TARGET_RESPONSE, TARGET_REASONS, formatConsentPrompt, type TargetDecision, type TargetReason } from "../shared/target-display.ts";
 import type { DesktopDiagnostic } from "../shared/diagnostic.ts";
 import type { PathMapping } from "../shared/path-mapping.ts";
 import { MAX_UI_MESSAGE_CHARS, boundUiText, sanitizeUiError } from "../shared/ui-error.ts";
@@ -11,12 +11,22 @@ export type ResolvedPath =
       path: string;
       directory: string;
       kind: "directory" | "file";
-      /** 224-B CCE-01: server judgement from literal + realpath.native names. */
-      executable?: boolean;
-      /** Real long path for the confirmation text; the opened path stays `path`. */
+      // Canonical final path for display only; the opened path always stays `path`.
       realPath?: string | null;
+      // Server classification; the client never derives it from the path itself.
+      decision?: TargetDecision;
+      reason?: TargetReason;
     }
   | { exists: false; path: string; code: string };
+type ReadyResolvedPath = Extract<ResolvedPath, { exists: true }> & { realPath: string | null; decision: TargetDecision; reason: TargetReason };
+
+/** Fail closed on incomplete/old-server responses: never guess a decision or open without one. */
+function isReadyResolvedPath(value: Extract<ResolvedPath, { exists: true }>): value is ReadyResolvedPath {
+  return typeof value.path === "string" && typeof value.directory === "string" && (value.kind === "directory" || value.kind === "file")
+    && (typeof value.realPath === "string" || value.realPath === null) && (value.decision === "direct" || value.decision === "confirm")
+    && typeof value.reason === "string" && (TARGET_REASONS as readonly string[]).includes(value.reason);
+}
+
 type AskOptions = { kind?: "question" | "warning" | "error"; title?: string; okLabel?: string; cancelLabel?: string };
 export type DesktopBridge = {
   platform: string;
@@ -32,12 +42,8 @@ export type ClickExplorerActions = {
   /** Only the installation on this desktop machine may intercept local links. */
   getDaemonIdentity?: () => Promise<{ serverId: string }>;
   /** Open the path the way a double click does: through its registered default application. */
-  /**
-   * `confirmed` is true only after the user accepted the executable-file
-   * confirmation in the UI: a client-side anti-misclick marker carried on the
-   * RPC, not a server-side authentication boundary.
-   */
-  openPath: (path: string, confirmed?: boolean) => Promise<unknown>;
+  /** After acceptance, `confirmedTarget` is the actual target shown in the dialog; direct targets send `path` alone. Not authentication. */
+  openPath: (path: string, confirmedTarget?: string) => Promise<unknown>;
   /** Locate the path in the file manager (Ctrl+click). */
   resolvePath: (path: string) => Promise<ResolvedPath>;
   /** Follow this daemon's Linux-to-Windows path mappings; returns a stop function. */
@@ -275,8 +281,6 @@ function waitForRetry(sleep: Promise<void>, signal?: AbortSignal): Promise<void>
     sleep.then(finish, finish);
   });
 }
-
-export { isExecutablePath } from "../shared/executable.ts";
 
 /** A link inside the rendered message area is content from a conversation, not app navigation. */
 export function isMessageLink(anchor: DomElement, selector: string = DEFAULT_MESSAGE_LINK_SELECTOR): boolean {
@@ -522,17 +526,18 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
       await reveal(operation, resolved);
       return;
     }
-    // The confirmation is not a backend RPC: a user may need more than the RPC
-    // timeout to read it, and timing it out would discard a valid "yes".
-    // 224-B CCE-01 + 228-B CCE-F2/F5: the server judges executable/macro status for FILES only
-    // (literal OR realpath). The client mirrors that judgement, never confirms a directory
-    // whose name merely ends in `.exe`/`.cmd`, ALWAYS names the literal path actually sent to
-    // the default handler, and additionally shows the real target when it differs after
-    // normalization (`.DOC`→`.docm`, `.EXE`→`.execonfig`, `.exe` symlink → benign long name).
-    const executable = resolved.kind === "file" && (resolved.executable === true || isExecutablePath(resolved.path));
-    if (executable && !(await confirm(`将用系统默认程序打开可执行文件：\n${formatExecutableTarget(resolved.path, resolved.realPath)}`))) return;
+    if (!isReadyResolvedPath(resolved)) throw new Error(INVALID_TARGET_RESPONSE);
+    if (resolved.decision === "confirm") {
+      // Human confirmation is deliberately not on the RPC timeout clock.
+      const accepted = await confirm(formatConsentPrompt({ path: resolved.path, realPath: resolved.realPath }));
+      if (!accepted) return;
+      if (!isLive(operation)) return;
+      const confirmedTarget = resolved.realPath ?? resolved.path;
+      await timed(actions.openPath(resolved.path, confirmedTarget));
+      return;
+    }
     if (!isLive(operation)) return;
-    await timed(actions.openPath(resolved.path, executable));
+    await timed(actions.openPath(resolved.path));
   };
 
   const click = (event: DomClickEvent) => {

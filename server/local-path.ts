@@ -1,7 +1,7 @@
 import { realpath } from "node:fs";
 import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
-import { isExecutablePath } from "../shared/executable.ts";
+import { classifyTarget, type TargetDecision, type TargetReason } from "./target-policy.ts";
 
 /**
  * Unified ADS contract (A3-4.1), enforced independently of the client: the
@@ -39,10 +39,27 @@ function normalizeAndValidatePath(path: string): string {
   return normalized;
 }
 
-export interface ProbeLocalPathDeps {
+/** Trailing separators on a file path are decoration for Win32; every comparison and open uses this clean literal path. */
+function stripTrailingSeparators(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  return /^[a-zA-Z]:$/.test(trimmed) ? `${trimmed}\\` : trimmed;
+}
+
+export interface CaptureDeps {
   /** Injectable realpath.native implementation for deterministic tests; defaults to Node's native one. */
   realpathNative?: (path: string) => Promise<string>;
 }
+
+export type MissingTarget = { exists: false; path: string; code: string };
+export type ResolvedTarget = {
+  exists: true;
+  path: string;
+  directory: string;
+  kind: "directory" | "file";
+  realPath: string | null;
+  decision: TargetDecision;
+  reason: TargetReason;
+};
 
 function nativeRealpath(path: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -60,70 +77,43 @@ function displayRealPath(path: string): string {
   return path;
 }
 
-async function judgeExecutable(
-  rawPath: string,
-  normalized: string,
-  deps: ProbeLocalPathDeps,
-): Promise<{ executable: boolean; realPath: string | null }> {
-  const literalExecutable = isExecutablePath(rawPath) || isExecutablePath(normalized);
-  let realPath: string | null = null;
-  try {
-    const resolved = await (deps.realpathNative ?? nativeRealpath)(normalized);
-    if (typeof resolved === "string" && resolved.length > 0) realPath = displayRealPath(resolved);
-  } catch {
-    realPath = null;
-  }
-  const realExecutable = realPath !== null && isExecutablePath(realPath);
-  // If the real long name cannot be obtained, an 8.3 short-name alias (~digits) may hide an
-  // executable/macro extension behind a harmless-looking literal one; require confirmation.
-  // 228-B / CCE-F4: strip trailing separators/whitespace BEFORE taking the basename; otherwise
-  // `MACRO-~1.DOC\` would be inspected with an empty/trailing-space component and slip through
-  // exactly when realpath.native fails (EACCES etc.).
-  const shortNameProbe = normalized.replace(/[\\/\s]+$/, "");
-  const shortNameSuspicious = realPath === null && /~\d/.test(win32.basename(shortNameProbe));
-  return { executable: literalExecutable || realExecutable || shortNameSuspicious, realPath };
-}
-
-export async function probeLocalPath({ path }: { path: string }, deps: ProbeLocalPathDeps = {}) {
+/**
+ * The single server-side target resolution: one stat, one optional realpath.native
+ * for files, then the single classifyTarget decision. No retries, no stability
+ * window, no size/mtime comparison: files being written resolve normally.
+ */
+export async function captureTarget({ path }: { path: string }, deps: CaptureDeps = {}): Promise<MissingTarget | ResolvedTarget> {
   const normalized = normalizeAndValidatePath(path);
+  const openPath = stripTrailingSeparators(normalized);
   let info;
   try {
-    info = await stat(normalized);
+    info = await stat(openPath);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
-    if (code === "ENOENT" || code === "ENOTDIR") {
-      return { exists: false as const, path: normalized, code };
-    }
+    if (code === "ENOENT" || code === "ENOTDIR") return { exists: false, path: openPath, code };
     const reason = (error as Error | undefined)?.message;
     const detail = code ?? reason ?? "未知错误";
-    throw new Error(`目录或文件不存在，或无法访问（${detail}）：${normalized}`);
+    throw new Error(`目录或文件不存在，或无法访问（${detail}）：${openPath}`);
   }
   if (!info.isDirectory() && !info.isFile()) throw new Error("此路径不是普通文件或目录。");
   const kind = info.isDirectory() ? ("directory" as const) : ("file" as const);
-  const executableJudgement =
-    kind === "file" ? await judgeExecutable(path, normalized, deps) : { executable: false, realPath: null };
-  return {
-    exists: true as const,
-    path: normalized,
-    directory: info.isDirectory() ? normalized : win32.dirname(normalized),
-    kind,
-    // 224-B CCE-01: the returned/open path stays the literal normalized path (subst/mapped
-    // drives/symlinks unchanged); `executable` is the authoritative guard judgement based on
-    // BOTH literal and realpath.native names, and `realPath` is display-only (confirmation
-    // and unconfirmed-RPC refusal transparency, plus normalized same-target comparison).
-    executable: executableJudgement.executable,
-    realPath: executableJudgement.realPath,
-  };
-}
-
-export async function inspectLocalPath({ path }: { path: string }, deps: ProbeLocalPathDeps = {}) {
-  const resolved = await probeLocalPath({ path }, deps);
-  if (!resolved.exists) {
-    throw new Error(`目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}`);
+  let realPath: string | null = null;
+  if (kind === "file") {
+    try {
+      const resolved = await (deps.realpathNative ?? nativeRealpath)(openPath);
+      if (typeof resolved === "string" && resolved.length > 0) realPath = displayRealPath(resolved);
+    } catch {
+      realPath = null;
+    }
   }
+  const { decision, reason } = classifyTarget({ kind, openPath, realPath });
   return {
-    path: resolved.path,
-    directory: resolved.directory,
-    kind: resolved.kind,
+    exists: true,
+    path: openPath,
+    directory: info.isDirectory() ? openPath : win32.dirname(openPath),
+    kind,
+    realPath,
+    decision,
+    reason,
   };
 }

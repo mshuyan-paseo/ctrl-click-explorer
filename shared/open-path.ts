@@ -5,17 +5,10 @@ export const openLocalPath = defineRpc({
   name: "local-path.open",
   input: z.object({
     path: z.string().min(3).max(32767),
-    /**
-     * Client-side anti-misclick confirmation flag: the caller sets it to true
-     * only after the user explicitly confirmed launching a code-executing file
-     * in the UI. It is NOT a server-side authentication boundary — a direct RPC
-     * caller can set the flag itself; the server check only enforces that the
-     * confirmation contract is carried on the request.
-     */
+    /** Actual target shown in the confirmation dialog (realPath ?? path), echoed only after consent. Anti-misclick witness, not authentication. */
+    confirmedTarget: z.string().min(1).max(32767).optional(),
+    /** Legacy clients sent only `confirmed: true`; kept solely to recognise them and ask for a UI refresh. Never authorizes an open. */
     confirmed: z.boolean().optional(),
   }),
-  output: z.object({
-    path: z.string(),
-    kind: z.enum(["directory", "file"]),
-  }),
+  output: z.object({ path: z.string(), kind: z.enum(["directory", "file"]) }),
 });

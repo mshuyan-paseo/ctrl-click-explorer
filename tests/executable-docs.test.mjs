@@ -1,80 +1,77 @@
-// CCE-R46-01 (dispatch 137-D, audit-136-z2 §4.4): the confirmation list is a
-// conservative FIVE-group list in shared/executable.ts, but OVERVIEW.md claimed
-// "四类" and enumerated only four groups — the 11 "other shell-registered formats"
-// (.chm .xll .inf .sct .wsc .settingcontent-ms .diagcab .vb .ws .gadget .msu) were
-// absent from every *.md in the repo, and the code comment itself said "four groups"
-// while listing five bullets. The code is more conservative (it confirms more), so
-// this is a documentation-fidelity defect that misleads an audit, not a security hole.
-// These tests lock the doc <-> code alignment so the list cannot drift silently again.
+/**
+ * The confirmation policy is a single server-side classifier. OVERVIEW is the
+ * user-facing source of truth for its current direct-open tables: every type in
+ * DIRECT_TYPES and LEGACY_OFFICE_EXEMPT must be documented, and unknown or
+ * macro-capable types stay on the confirm side by default.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EXECUTABLE_EXTENSIONS, isExecutablePath } from '../shared/executable.ts';
+import { DIRECT_TYPES, LEGACY_OFFICE_EXEMPT, classifyTarget } from '../server/target-policy.ts';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const overview = readFileSync(join(repoRoot, 'OVERVIEW.md'), 'utf8');
-const executableSource = readFileSync(join(repoRoot, 'shared', 'executable.ts'), 'utf8');
 
-/** The OVERVIEW confirmation-list section: intro paragraph + its group bullets. */
-function confirmationSection() {
+function policySection() {
   const lines = overview.split(/\r?\n/);
-  const start = lines.findIndex((line) => line.includes('需要确认的类型是一份保守清单'));
-  assert.ok(start >= 0, 'OVERVIEW must describe the confirmation list');
-  const end = lines.findIndex((line, i) => i > start && line.startsWith('清单只决定是否需要确认'));
-  assert.ok(end > start, 'the confirmation-list section must be terminated');
-  return lines.slice(start, end);
+  const start = lines.findIndex((line) => line.startsWith('打开动作由 daemon 侧直接调用'));
+  assert.ok(start >= 0, 'OVERVIEW must describe how opening and confirmation are decided');
+  const end = lines.findIndex((line, i) => i > start && line.startsWith('只对真正的链接生效'));
+  assert.ok(end > start, 'the opening-policy section must be terminated');
+  return lines.slice(start, end).join('\n');
 }
 
-/** The header comment of shared/executable.ts, above the exported set. */
-function codeComment() {
-  const cut = executableSource.indexOf('export const EXECUTABLE_EXTENSIONS');
-  assert.ok(cut > 0, 'the executable set must be exported');
-  return executableSource.slice(0, cut);
-}
-
-test('CCE-R46-01: OVERVIEW lists every executable extension in the code set', () => {
-  const section = confirmationSection().join('\n');
-  // Only the "missing" direction is locked: the same section also documents the
-  // formats deliberately NOT guarded (.docx/.xlsx/.pptx and the legacy binary
-  // Office formats), so a reverse set-equality would be wrong by design.
-  const documented = new Set([...section.matchAll(/`\.([a-z0-9-]+)`/g)].map((m) => `.${m[1]}`));
-  const missing = [...EXECUTABLE_EXTENSIONS].filter((ext) => !documented.has(ext));
-  assert.deepEqual(missing, [], `OVERVIEW must document every guarded extension; missing: ${missing.join(' ')}`);
-});
-
-test('CCE-R46-01: the fifth group (11 shell-registered formats) is documented explicitly', () => {
-  const section = confirmationSection().join('\n');
-  const fifthGroup = ['.chm', '.xll', '.inf', '.sct', '.wsc', '.settingcontent-ms', '.diagcab', '.vb', '.ws', '.gadget', '.msu'];
-  for (const ext of fifthGroup) {
-    assert.ok(EXECUTABLE_EXTENSIONS.has(ext), `${ext} must stay guarded by the code`);
-    assert.ok(section.includes(`\`${ext}\``), `OVERVIEW must list ${ext}`);
+test('REQ-03 policy docs: OVERVIEW lists every known-safe direct type and every legacy Office exemption', () => {
+  const section = policySection();
+  const documented = new Set([...section.matchAll(/`(\.[a-z0-9-]+)`/g)].map((match) => match[1]));
+  const missingDirect = [...DIRECT_TYPES].filter((ext) => !documented.has(ext));
+  assert.deepEqual(missingDirect, [], `OVERVIEW must document every direct type; missing: ${missingDirect.join(' ')}`);
+  const missingLegacy = [...LEGACY_OFFICE_EXEMPT].filter((ext) => !documented.has(ext));
+  assert.deepEqual(missingLegacy, [], `OVERVIEW must document every legacy exemption; missing: ${missingLegacy.join(' ')}`);
+  for (const dangerous of ['.exe', '.bat', '.cmd', '.js', '.jse', '.ps1', '.jar', '.py', '.sh', '.docm', '.ppsm', '.vsdm', '.vssm', '.vstm', '.accdb', '.accde']) {
+    assert.equal(DIRECT_TYPES.has(dangerous), false, `${dangerous} must never be in the direct table`);
+    assert.equal(LEGACY_OFFICE_EXEMPT.has(dangerous), false, `${dangerous} must never be a legacy exemption`);
+    assert.ok(section.includes(`\`${dangerous}\``), `OVERVIEW must name ${dangerous} on the confirmation side`);
   }
 });
 
-test('CCE-R46-01: the confirmation list is five groups in both OVERVIEW and the code comment', () => {
-  const sectionLines = confirmationSection();
-  const overviewBullets = sectionLines.filter((line) => /^-\s/.test(line));
-  const comment = codeComment();
-  const codeBullets = comment.split(/\r?\n/).filter((line) => /^\s*\*\s+-\s/.test(line));
-  assert.equal(codeBullets.length, 5, 'the code comment enumerates five groups');
-  assert.equal(overviewBullets.length, codeBullets.length, 'OVERVIEW must enumerate the same number of groups as the code');
-  assert.ok(sectionLines[0].includes('五类'), 'OVERVIEW must say 五类');
-  assert.ok(!sectionLines[0].includes('四类'), 'the stale 四类 wording must be gone');
-  assert.ok(/in five groups/.test(comment), 'the code comment must say "in five groups"');
-  assert.ok(!/four groups/.test(comment), 'the stale "four groups" wording must be gone');
+test('REQ-03 policy docs: known-safe default, extensionless rule, explicit legacy exemption and macros/Visio/Access confirmation are described in plain Chinese', () => {
+  const section = policySection();
+  assert.ok(section.includes('已知安全类型直接打开，其余一律先确认'));
+  assert.ok(section.includes('无扩展名文件'));
+  assert.ok(section.includes('`LICENSE`、`Makefile`'));
+  assert.ok(section.includes('显式豁免'));
+  assert.ok(section.includes('启用宏的 Office 文档'));
+  assert.ok(section.includes('`.ppsm`'));
+  assert.ok(section.includes('Visio 宏绘图'));
+  assert.ok(section.includes('Access 数据库'));
+  assert.ok(section.includes('`.pdf`') && section.includes('`.html`') && section.includes('`.svg`'));
+  assert.ok(section.includes('`.mjs` / `.cjs` 保持直开'));
+  assert.ok(section.includes('`.sh`'));
+  assert.ok(section.includes('默认确认'));
+  assert.ok(!section.includes('派单'), 'current user-facing policy text must not use internal dispatch jargon');
+  assert.ok(!section.includes('shared/executable.ts'), 'the removed executable list must not be documented as current');
 });
 
-test('CCE-R46-01 anchor: the fifth group really triggers confirmation (behaviour, not just docs)', () => {
-  for (const ext of ['chm', 'xll', 'inf', 'sct', 'wsc', 'settingcontent-ms', 'diagcab', 'vb', 'ws', 'gadget', 'msu']) {
-    assert.equal(isExecutablePath(`C:\\tools\\setup.${ext}`), true, ext);
-    assert.equal(isExecutablePath(`C:\\tools/SETUP.${ext.toUpperCase()}`), true, `${ext} (case)`);
-    assert.equal(isExecutablePath(`C:\\tools\\setup.${ext}.`), true, `${ext} (trailing dot)`);
-    assert.equal(isExecutablePath(`C:\\tools\\setup.${ext} `), true, `${ext} (trailing space)`);
+test('REQ-03 policy anchor: every documented direct type and legacy exemption is really direct; unlisted/unknown types confirm', () => {
+  for (const ext of DIRECT_TYPES) {
+    const path = `C:\\work\\sample${ext}`;
+    assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'direct', reason: 'known-inert' }, ext);
   }
-  // The deliberate exclusions stay excluded: this change must not relax the guard.
-  for (const path of ['C:\\docs\\report.docx', 'C:\\docs\\budget.xlsx', 'C:\\docs\\slides.pptx', 'C:\\docs\\old.doc', 'C:\\docs\\old.xls', 'C:\\docs\\old.ppt', 'C:\\a\\.env', 'C:\\a\\.gitignore']) {
-    assert.equal(isExecutablePath(path), false, path);
+  for (const ext of LEGACY_OFFICE_EXEMPT) {
+    const path = `C:\\docs\\old${ext}`;
+    assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'direct', reason: 'legacy-office-exempt' }, ext);
   }
+  for (const ext of ['.exe', '.js', '.jse', '.ps1', '.py', '.jar', '.bat', '.cmd', '.sh', '.docm', '.ppsm', '.vsdm', '.accdb', '.execonfig', '.xyz']) {
+    const path = `C:\\work\\sample${ext}`;
+    assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'confirm', reason: 'not-known-inert' }, ext);
+  }
+  for (const name of ['LICENSE', 'Makefile']) {
+    const path = `C:\\work\\${name}`;
+    assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'direct', reason: 'extensionless' }, name);
+  }
+  assert.deepEqual(classifyTarget({ kind: 'file', openPath: 'C:\\work\\LICENSE', realPath: 'C:\\work\\LICENSE.exe' }), { decision: 'confirm', reason: 'not-known-inert' });
+  assert.deepEqual(classifyTarget({ kind: 'directory', openPath: 'C:\\work\\release.exe', realPath: null }), { decision: 'direct', reason: 'directory' });
 });

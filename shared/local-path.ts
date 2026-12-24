@@ -59,8 +59,8 @@ function decodePath(path: string): string {
  * Unified ADS contract (A3-4.1): after the drive prefix `^[a-zA-Z]:[\\/]` a
  * Windows local path must contain no further colon. `::$DATA`,
  * `::$INDEX_ALLOCATION` and any `:stream` are NTFS alternate data stream
- * suffixes, not file names; they would bypass the extension-based executable
- * confirmation while stat still hits the real file. Valid numeric `:line` /
+ * suffixes, not file names; they would bypass the target confirmation while
+ * stat still hits the real file. Valid numeric `:line` /
  * `:line:col` references are already stripped by `stripInlineLines` before this
  * check runs. Such links are handed back to Paseo (null), never opened here.
  */
@@ -72,7 +72,7 @@ function hasStreamSuffix(path: string): boolean {
  * Win32 `GetFileAttributesEx` and `explorer.exe` silently drop trailing dots
  * and spaces from every component, so `setup.exe.` or `dir.\\file.txt` resolve
  * to a different real path than the one shown. Such a link would bypass the
- * extension-based executable confirmation; hand it back to Paseo (null).
+ * confirmation checks; hand it back to Paseo (null).
  */
 function hasTrailingDotOrSpaceSegment(path: string): boolean {
   return path.split(/[\\/]/).some((segment) => segment.length > 0 && /[. ]$/.test(segment));

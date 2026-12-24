@@ -122,7 +122,7 @@ test('D144-CE-02: Ctrl+click missing-file toast shows the clicked target path wi
 
 test('D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and a PGPASSWORD value in the external reason but keeps the failure reason', async () => {
   const h = uiHarness({
-    resolve: () => ({ exists: true, path: 'C:\\work\\report.md', directory: 'C:\\work', kind: 'file' }),
+    resolve: () => ({ exists: true, path: 'C:\\work\\report.md', directory: 'C:\\work', kind: 'file', realPath: 'C:\\work\\report.md', decision: 'direct', reason: 'known-inert' }),
     open: async () => {
       throw new Error("failed to launch C:\\Program Files (x86)\\Secret App\\bin\\run.exe now; custom failure at 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; contact leaked.person@example.invalid; PGPASSWORD=syntheticPGPASS789 rejected");
     },
@@ -154,7 +154,7 @@ test('D146-CE-01: mapped-path failures show both the clicked Linux path and mapp
   const externalReason = "启动失败：failed to open C:\\Program Files (x86)\\Secret App\\bin\\run.exe; backup 'C:\\Users\\O'Brien\\My Docs\\annual report.txt'; contact leaked.person@example.invalid; PGPASSWORD=syntheticPGPASS789 denied";
   const opened = uiHarness({
     mappings,
-    resolve: (path) => ({ exists: true, path, directory: 'E:\\work', kind: 'file' }),
+    resolve: (path) => ({ exists: true, path, directory: 'E:\\work', kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' }),
     open: async () => { throw new Error(externalReason); },
   });
   try {

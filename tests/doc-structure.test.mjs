@@ -36,9 +36,9 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const acceptanceBlock = req07.slice(acceptStart, levelStart);
   const itemNumbers = [...acceptanceBlock.matchAll(/^  (\d+)\. /gm)].map((match) => Number(match[1]));
   assert.deepEqual(itemNumbers, [1, 2, 3, 4, 5, 6, 7], "REQ-07 numbered acceptance items are contiguous 1..7 inside the acceptance block");
-  assert.match(acceptanceBlock, /^  7\. \*\*217-M 续同步与五类边界强回归（派单 218-B）\*\*/m, "item 7 is the 218-B 217-M continuation regression, inside the acceptance list");
+  assert.match(acceptanceBlock, /^  7\. \*\*连字符\/IDN\/引号 local-part\/紧邻中文的现行闭集边界（原 218-B，按 229-1 母版更新）\*\*/m, "item 7 is the updated 218-B boundary regression under the 229-1 master, inside the acceptance list");
   const afterLevel = req07.slice(levelStart);
-  assert.doesNotMatch(afterLevel, /217-M 续同步与五类边界强回归/, "item 7 is not stranded after the validation-level block");
+  assert.doesNotMatch(afterLevel, /连字符\/IDN\/引号 local-part\/紧邻中文的现行闭集边界/, "item 7 is not stranded after the validation-level block");
   const autoBindingBlock = req07.slice(autoStart);
   assert.doesNotMatch(autoBindingBlock, /^  7\. /m, "no numbered acceptance item leaks into the automation binding block");
 
@@ -51,6 +51,18 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const changeLog = text.slice(changeLogStart);
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
+  assert.ok(
+    changeLog.slice(firstRecord).startsWith("- `2026-12-24`（同步 229-1 共享脱敏母版"),
+    "the newest record is the plain-Chinese 229-1 redaction-master sync entry",
+  );
+  assert.ok(
+    changeLog.indexOf("同步 229-1 共享脱敏母版") < changeLog.indexOf("可执行文件确认重设计"),
+    "the 229-1 redaction sync record is listed before the executable-confirmation redesign record",
+  );
+  assert.ok(
+    changeLog.indexOf("可执行文件确认重设计") < changeLog.indexOf("派单 228-B 阶段二"),
+    "the redesign and its 229-1 sync are listed before the retained 228-B history",
+  );
   const ordered = [...changeLog.matchAll(/^- `\d{4}-\d{2}-\d{2}`（派单 (\d+-[A-Z])/gm)].map((match) => match[1]);
   // 228-B stage 2 then stage 1 are the newest records on top; the 224-B/220-A/218-B ordering below is unchanged.
   assert.equal(ordered[0], "228-B", "latest 228-B stage-2 record is first under 需求变更记录");
@@ -69,13 +81,16 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   assert.ok(changeLog.indexOf("派单 220-A 阶段一") < changeLog.indexOf("派单 218-B"), "220-A records precede 218-B in the change log");
   assert.ok(changeLog.indexOf("派单 218-B") < changeLog.indexOf("派单 215-B"), "218-B record precedes the older 215-B record");
 
-  // 3. "最后更新" summary is refreshed to the current state and keeps prior context.
+  // 3. "最后更新" summary is refreshed to the current plain-Chinese state.
   const lastUpdated = text.split(/\r?\n/).find((line) => line.startsWith("- 最后更新："));
   assert.ok(lastUpdated, "最后更新 line exists");
-  assert.match(lastUpdated, /派单 224-B/, "last-updated summary names the current 224-B repair");
-  assert.match(lastUpdated, /派单 220-A/, "last-updated summary names the current 220-A repair");
-  assert.match(lastUpdated, /218-B/, "last-updated summary retains the 218-B context");
+  assert.match(lastUpdated, /可执行文件确认重设计/, "last-updated summary names the current executable-confirmation redesign");
+  assert.match(lastUpdated, /229-1/, "last-updated summary names the synced 229-1 redaction master");
+  assert.match(lastUpdated, /560 条/, "last-updated summary records the 560-entry shared vector fixture");
+  assert.match(lastUpdated, /confirmedTarget/, "last-updated summary names the stateless confirmed target contract");
+  assert.match(lastUpdated, /0\.5\.4/, "last-updated summary keeps the current plugin version");
   assert.match(lastUpdated, /0\.22\.4/, "last-updated summary keeps the current SDK baseline");
+  assert.doesNotMatch(lastUpdated, /派单/, "current last-updated summary uses plain Chinese without internal dispatch labels");
 });
 
 test("220-A CCE-218B-DOC-01: every repo Markdown is free of stray CR and non-LF/TAB C0 control bytes", () => {

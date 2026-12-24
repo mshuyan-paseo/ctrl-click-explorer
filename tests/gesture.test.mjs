@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULT_MESSAGE_LINK_SELECTOR, installClickExplorer, isExecutablePath } from '../client/gesture.ts';
+import { DEFAULT_MESSAGE_LINK_SELECTOR, installClickExplorer } from '../client/gesture.ts';
 
 function harness(options = {}) {
   let handler;
-  const opens = [], confirmations = [], requests = [], reveals = [], errors = [], asks = [], replays = [];
+  const opens = [], confirmedTargets = [], requests = [], reveals = [], errors = [], asks = [], replays = [];
   const doc = {
     addEventListener(name, fn, capture) { assert.equal(name, 'click'); assert.equal(capture, true); handler = fn; },
     removeEventListener(name, fn, capture) { assert.equal(handler, fn); assert.equal(capture, true); handler = undefined; },
@@ -24,18 +24,22 @@ function harness(options = {}) {
     ...(options.warn ? { warn: options.warn } : {}),
     ...(options.messageLinkSelector ? { messageLinkSelector: options.messageLinkSelector } : {}),
   };
+  // Legacy lifecycle tests return partial snapshots from injected resolvePath; fill only
+  // the new server fields here. The 229-4 behaviour suite uses full snapshots/fixtures.
+  const ready = (value) => value && value.exists === true && value.decision === undefined
+    ? {
+        realPath: value.path,
+        decision: 'direct',
+        reason: value.kind === 'directory' ? 'directory' : 'known-inert',
+        ...value,
+      }
+    : value;
   const cleanup = installClickExplorer({
-    openPath: async (path, confirmed) => { opens.push(path); confirmations.push(confirmed === true); return options.open?.(path); },
+    openPath: async (path, confirmedTarget) => { opens.push(path); confirmedTargets.push(confirmedTarget); return options.open?.(path); },
     resolvePath: async path => {
       requests.push(path);
-      if (options.resolve) return options.resolve(path);
-      // 228-B CCE-F5 contract update: the default double now models the REAL
-      // server response for the file paths these tests click (`kind:'file'`,
-      // confirmed flag still false for non-executables). The old default
-      // claimed every path was a directory, which the server never returns for
-      // an existing `app.exe`/`.bat` file and which CCE-F5 now correctly treats
-      // as a folder (no executable confirmation). Assertions are unchanged.
-      return { exists: true, path, directory: path, kind: 'file' };
+      const raw = options.resolve ? await options.resolve(path) : { exists: true, path, directory: path, kind: 'file' };
+      return ready(raw);
     },
     ...(options.actions ?? {}),
   }, surface);
@@ -49,7 +53,7 @@ function harness(options = {}) {
     handler?.(event); return event;
   };
   const click = (href, overrides = {}) => clickEl(anchor(href), overrides);
-  return { opens, confirmations, requests, reveals, errors, asks, replays, click, clickEl, anchor, cleanup, get mounted() { return !!handler; } };
+  return { opens, confirmedTargets, requests, reveals, errors, asks, replays, click, clickEl, anchor, cleanup, get mounted() { return !!handler; } };
 }
 const settled = () => new Promise(resolve => setImmediate(resolve));
 
@@ -83,14 +87,17 @@ test('Ctrl+click still reveals the file in the file manager', async () => {
 });
 
 test('executables ask first and a cancel never launches anything', async () => {
-  const cancelled = harness({ confirm: () => false });
+  const confirmable = path => ({ exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' });
+  const cancelled = harness({ confirm: () => false, resolve: confirmable });
   cancelled.click('C:/work/app.exe:12'); await settled();
   assert.equal(cancelled.asks.length, 1); assert.deepEqual(cancelled.opens, []);
+  assert.deepEqual(cancelled.confirmedTargets, []);
   cancelled.cleanup();
 
-  const accepted = harness({ confirm: () => true });
+  const accepted = harness({ confirm: () => true, resolve: confirmable });
   accepted.click('C:/work/app.exe:12'); await settled();
   assert.equal(accepted.asks.length, 1); assert.deepEqual(accepted.opens, ['C:\\work\\app.exe']);
+  assert.deepEqual(accepted.confirmedTargets, ['C:\\work\\app.exe']);
   accepted.cleanup();
 });
 
@@ -222,7 +229,11 @@ test('a late "missing" answer after the timeout is not replayed to the page', as
 
 test('a human confirmation may outlast the RPC timeout and still opens', async () => {
   const answer = deferred();
-  const h = harness({ confirm: () => answer.promise, timeoutMs: TIMEOUT_MS });
+  const h = harness({
+    confirm: () => answer.promise,
+    timeoutMs: TIMEOUT_MS,
+    resolve: path => ({ exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' }),
+  });
   h.click('C:/work/app.exe');
   await untilExpired();
   assert.equal(h.asks.length, 1, 'the path resolved and the confirmation was requested');
@@ -230,12 +241,18 @@ test('a human confirmation may outlast the RPC timeout and still opens', async (
   answer.resolve(true);
   await FLUSH();
   assert.deepEqual(h.opens, ['C:\\work\\app.exe'], 'a "yes" after the RPC timeout is still honoured');
+  assert.deepEqual(h.confirmedTargets, ['C:\\work\\app.exe']);
   h.cleanup();
 });
 
 test('after a slow confirmation the open RPC still has its own timeout', async () => {
   const answer = deferred();
-  const h = harness({ confirm: () => answer.promise, open: () => new Promise(() => {}), timeoutMs: TIMEOUT_MS });
+  const h = harness({
+    confirm: () => answer.promise,
+    open: () => new Promise(() => {}),
+    timeoutMs: TIMEOUT_MS,
+    resolve: path => ({ exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' }),
+  });
   h.click('C:/work/app.exe');
   await untilExpired();
   assert.equal(h.errors.length, 0, 'still waiting for the human');
@@ -304,7 +321,10 @@ test('local failures surface as an error dialog', async () => {
 
 test('disabling the plugin during the confirmation cancels the pending open', async () => {
   let finish;
-  const h = harness({ confirm: () => new Promise(resolve => { finish = resolve; }) });
+  const h = harness({
+    confirm: () => new Promise(resolve => { finish = resolve; }),
+    resolve: path => ({ exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' }),
+  });
   h.click('C:/work/app.exe');
   await settled();
   h.cleanup();
@@ -324,51 +344,22 @@ test('browser and non-Windows clients do not register a handler', () => {
   }
 });
 
-test('only code-executing extensions require confirmation', () => {
-  for (const path of ['C:\\a\\setup.exe', 'C:\\a\\run.cmd', 'C:\\a\\link.lnk', 'C:\\a\\script.ps1']) {
-    assert.equal(isExecutablePath(path), true, path);
-  }
-  for (const path of ['C:\\a\\report.md', 'C:\\a\\archive.zip', 'C:\\a\\no-extension', 'C:\\a\\.env']) {
-    assert.equal(isExecutablePath(path), false, path);
-  }
-});
-
 // ---- D-CCE-02: stemless executable dotfiles trigger the same confirmation ----
 
-test('stemless executable dotfiles are executables; non-listed dotfiles are not', () => {
-  for (const path of ['E:\\evil\\.bat', 'E:\\evil\\.exe', 'E:\\evil\\.ps1', 'E:\\evil\\.cmd', 'E:/evil/.vbs', 'E:\\evil\\.BAT']) {
-    assert.equal(isExecutablePath(path), true, path);
-  }
-  for (const path of ['E:\\evil\\.gitignore', 'E:\\evil\\.env', 'E:\\evil\\.md', 'E:\\evil\\.']) {
-    assert.equal(isExecutablePath(path), false, path);
-  }
-});
+const confirmTarget = path => ({ exists: true, path, directory: 'E:\\evil', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' });
 
-test('a stemless executable dotfile asks before opening and carries the confirmed flag', async () => {
-  const h = harness({ confirm: () => true });
+test('a stemless executable dotfile asks before opening and carries confirmedTarget', async () => {
+  const h = harness({ confirm: () => true, resolve: confirmTarget });
   h.click('E:/evil/.bat'); await settled();
   assert.equal(h.asks.length, 1, 'the anti-misclick confirmation fires for .bat');
   assert.deepEqual(h.opens, ['E:\\evil\\.bat']);
-  assert.deepEqual(h.confirmations, [true]);
+  assert.deepEqual(h.confirmedTargets, ['E:\\evil\\.bat']);
   h.cleanup();
-  const declined = harness({ confirm: () => false });
+  const declined = harness({ confirm: () => false, resolve: confirmTarget });
   declined.click('E:/evil/.ps1'); await settled();
   assert.equal(declined.asks.length, 1);
   assert.deepEqual(declined.opens, [], 'a declined confirmation never opens the dotfile');
   declined.cleanup();
-});
-
-test('trailing dots and spaces never hide an executable extension', () => {
-  // Win32 drops these before opening, so the guard must see setup.exe in all
-  // of them; otherwise `setup.exe.` would launch without confirmation.
-  for (const path of [
-    'C:\\a\\setup.exe.', 'C:\\a\\setup.exe ', 'C:\\a\\setup.exe. . ',
-    'C:\\a\\foo .cmd.', 'C:\\a\\run.ps1 ..', 'C:\\a\\setup.EXE.',
-  ]) {
-    assert.equal(isExecutablePath(path), true, path);
-  }
-  assert.equal(isExecutablePath('C:\\a\\app.exe.txt.'), false, 'the last real extension still decides');
-  assert.equal(isExecutablePath('C:\\a\\report.md.'), false);
 });
 
 function withMappings(initial) {
@@ -501,46 +492,16 @@ test('the message area selector is injectable', async () => {
   h.cleanup();
 });
 
-// ---------------------------------------------------------------------------
-// Executable file types
-// ---------------------------------------------------------------------------
-
-test('interpreter scripts and installers ask for confirmation like Windows scripts', () => {
-  const added = ['py', 'pyw', 'pyz', 'wsb', 'scf', 'appref-ms', 'application', 'appx', 'appxbundle', 'msix', 'msixbundle', 'appinstaller'];
-  for (const ext of added) {
-    assert.equal(isExecutablePath(`C:\\tools\\setup.${ext}`), true, ext);
-    assert.equal(isExecutablePath(`C:\\tools/SETUP.${ext.toUpperCase()}`), true, `${ext} (case)`);
-  }
-  for (const path of ['C:\\a\\report.md', 'C:\\a\\notes.txt', 'C:\\a\\image.png', 'C:\\a\\archive.zip', 'C:\\a\\data.json', 'C:\\a\\no-extension', 'C:\\a\\.env']) {
-    assert.equal(isExecutablePath(path), false, path);
-  }
-  assert.equal(isExecutablePath('C:\\a\\app.exe.txt'), false, 'the last extension decides');
-});
-
-test('macro-enabled Office documents ask before they are handed to the default program', () => {
-  for (const ext of ['docm', 'dotm', 'xlsm', 'xltm', 'xlam', 'pptm', 'potm', 'ppam', 'sldm', 'xlsb']) {
-    assert.equal(isExecutablePath(`C:\\docs\\budget.${ext}`), true, ext);
-    assert.equal(isExecutablePath(`C:\\docs/BUDGET.${ext.toUpperCase()}`), true, `${ext} (case)`);
-  }
-  for (const path of ['C:\\docs\\report.docx', 'C:\\docs\\budget.xlsx', 'C:\\docs\\slides.pptx']) {
-    assert.equal(isExecutablePath(path), false, `${path} cannot carry macros and must open directly`);
-  }
-  // Legacy binary formats CAN carry VBA; opening them directly is an explicit
-  // user decision (Office Trust Center owns their macro policy), not a claim
-  // that they cannot carry macros.
-  for (const path of ['C:\\docs\\old.doc', 'C:\\docs\\old.xls', 'C:\\docs\\old.ppt', 'C:\\docs\\old.dot', 'C:\\docs\\old.xlt', 'C:\\docs\\old.pot', 'C:\\docs\\addin.xla', 'C:\\docs\\addin.ppa']) {
-    assert.equal(isExecutablePath(path), false, `${path} is a legacy binary Office format intentionally opened directly without plugin confirmation`);
-  }
-  assert.equal(isExecutablePath('C:\\docs\\report.docx.exe'), true, 'the last extension still decides');
-});
-
 test('a mapped Python script asks before it is handed to the default program', async () => {
   const m = withMappings([{ linux: '/e/', windows: 'E:\\' }]);
-  const h = harness({ actions: m.actions, resolve: path => ({ exists: true, path, directory: 'E:\\work', kind: 'file' }) });
+  const h = harness({ actions: m.actions, resolve: path => ({ exists: true, path, directory: 'E:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' }) });
   h.click('/e/work/deploy.py'); await settled();
   assert.equal(h.asks.length, 1);
   assert.match(h.asks[0], /E:\\work\\deploy\.py/);
+  assert.match(h.asks[0], /将用系统默认程序打开此文件：/);
+  assert.match(h.asks[0], /该类型可能会执行代码/);
   assert.deepEqual(h.opens, ['E:\\work\\deploy.py']);
+  assert.deepEqual(h.confirmedTargets, ['E:\\work\\deploy.py']);
   h.cleanup();
 });
 
@@ -554,19 +515,16 @@ test('resolvePath throwing a real local error shows error and does not replay', 
   h.cleanup();
 });
 
-test('only a confirmed executable open tells the backend it was confirmed', async () => {
-  const h = harness({ confirm: () => true });
+test('only a confirm target sends confirmedTarget; direct targets send the path alone', async () => {
+  const h = harness({
+    confirm: () => true,
+    resolve: path => path === 'C:\\work\\app.exe'
+      ? { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' }
+      : { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' },
+  });
   h.click('C:/work/app.exe'); await settled();
   h.click('C:/work/report.md'); await settled();
   assert.deepEqual(h.opens, ['C:\\work\\app.exe', 'C:\\work\\report.md']);
-  assert.deepEqual(h.confirmations, [true, false]);
+  assert.deepEqual(h.confirmedTargets, ['C:\\work\\app.exe', undefined]);
   h.cleanup();
-});
-
-test('help files, Excel add-ins, setup scripts and script components need confirmation too', () => {
-  for (const ext of ['chm', 'xll', 'inf', 'sct', 'wsc', 'settingcontent-ms', 'diagcab', 'vb', 'ws', 'gadget', 'msu']) {
-    assert.equal(isExecutablePath(`C:\\tools\\setup.${ext}`), true, ext);
-  }
-  assert.equal(isExecutablePath('C:/tools/setup.exe'), true, 'forward slashes');
-  assert.equal(isExecutablePath('C:\\tools.exe\\notes.txt'), false, 'only the last path component counts');
 });

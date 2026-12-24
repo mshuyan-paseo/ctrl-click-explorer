@@ -83,7 +83,7 @@ try {
     await msgLink('C:/work/报告 最终版.pdf').click();
     await page.waitForFunction(() => window.fixture.opens.length === 1);
     const s = await state();
-    assert.deepEqual(s.opens, [{ path: 'C:\\work\\报告 最终版.pdf', confirmed: false }]);
+    assert.deepEqual(s.opens, [{ path: 'C:\\work\\报告 最终版.pdf' }], 'direct target sends only path, no confirmation witness');
     assert.equal(s.hostClicks.filter((c) => c.href === 'C:/work/报告 最终版.pdf').length, 0, 'takeover stops the host handler');
     assert.equal(s.reveals.length, 0);
   });
@@ -103,13 +103,13 @@ try {
     assert.equal(s.opens.length, 2, 'Ctrl+click never opens');
   });
 
-  await test('.exe 夹具：确认框真实像素可见 → 点「取消」零启动 → 再点「打开」携带 confirmed', async () => {
+  await test('.exe 夹具：确认框真实像素可见 → 点「取消」零启动 → 再点「打开」回传 confirmedTarget', async () => {
     await msgLink('C:/work/setup.exe:12').click();
     await page.waitForSelector('[data-dialog-box]');
     const box = await rectOf('[data-dialog-box]');
     assert.ok(box && box.height > 0, `dialog must have real pixels: ${JSON.stringify(box)}`);
     const message = await page.locator('[data-dialog-message]').textContent();
-    assert.ok(message.includes('C:\\work\\setup.exe'), `confirmation names the executable: ${message}`);
+    assert.equal(message, '将用系统默认程序打开此文件：\nC:\\work\\setup.exe\n该类型可能会执行代码');
     const opensBefore = (await state()).opens.length;
     await page.locator('[data-dialog-cancel]').click();
     await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
@@ -121,7 +121,7 @@ try {
     await page.locator('[data-dialog-ok]').click();
     await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
     const s = await state();
-    assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\setup.exe', confirmed: true });
+    assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\setup.exe', confirmedTarget: 'C:\\work\\setup.exe' });
   });
 
   await test('224-B CCE-01/02：服务端真实路径判定驱动确认并显示真实文件名；超长外部原因 toast 有界且像素可见', async () => {
@@ -134,10 +134,11 @@ try {
             path: 'C:\\work\\MACRO~1.DOC',
             directory: 'C:\\work',
             kind: 'file',
-            executable: true,
             realPath: 'C:\\work\\macro-enabled-document.docm',
+            decision: 'confirm',
+            reason: 'not-known-inert',
           }
-        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' });
+        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' });
     });
     const opensBefore = (await state()).opens.length;
     await msgLink('C:/work/setup.exe:12').click();
@@ -156,7 +157,7 @@ try {
     await page.locator('[data-dialog-ok]').click();
     await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
     const opened = (await state()).opens.at(-1);
-    assert.deepEqual(opened, { path: 'C:\\work\\MACRO~1.DOC', confirmed: true }, 'confirmed opens the literal short path');
+    assert.deepEqual(opened, { path: 'C:\\work\\MACRO~1.DOC', confirmedTarget: 'C:\\work\\macro-enabled-document.docm' }, 'confirmedTarget is the displayed actual target; literal short path is opened');
 
     // CCE-02: a huge neutral external reason reaches the real mounted host toast bounded,
     // keeping the fixed title and the truncation marker.
@@ -193,10 +194,11 @@ try {
             path: 'C:\\work\\report.exe',
             directory: 'C:\\work',
             kind: 'file',
-            executable: true,
             realPath: 'C:\\work\\really-a-benign-notes.txt',
+            decision: 'confirm',
+            reason: 'not-known-inert',
           }
-        : { exists: true, path, directory: 'C:\\work', kind: 'file' });
+        : { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' });
     });
     const opensBefore = (await state()).opens.length;
     await msgLink('C:/work/setup.exe:12').click();
@@ -206,7 +208,7 @@ try {
     const reverseMessage = await page.locator('[data-dialog-message]').textContent();
     assert.equal(
       reverseMessage,
-      '将用系统默认程序打开可执行文件：\nC:\\work\\report.exe\n（实际文件：C:\\work\\really-a-benign-notes.txt）',
+      '将用系统默认程序打开此文件：\nC:\\work\\report.exe\n（实际文件：C:\\work\\really-a-benign-notes.txt）\n该类型可能会执行代码',
       'literal .exe entry AND the harmless real target are both visible',
     );
     await page.locator('[data-dialog-cancel]').click();
@@ -217,13 +219,13 @@ try {
     // Ordinary .exe: real path normalizes to the literal path → only the literal path is shown.
     await page.evaluate(() => {
       window.fixture.setResolve((path) => path === 'C:\\work\\setup.exe'
-        ? { exists: true, path, directory: 'C:\\work', kind: 'file', executable: true, realPath: path }
-        : { exists: true, path, directory: 'C:\\work', kind: 'file' });
+        ? { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' }
+        : { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' });
     });
     await msgLink('C:/work/setup.exe:12').click();
     await page.waitForSelector('[data-dialog-box]');
     const ordinaryMessage = await page.locator('[data-dialog-message]').textContent();
-    assert.equal(ordinaryMessage, '将用系统默认程序打开可执行文件：\nC:\\work\\setup.exe');
+    assert.equal(ordinaryMessage, '将用系统默认程序打开此文件：\nC:\\work\\setup.exe\n该类型可能会执行代码');
     assert.ok(!ordinaryMessage.includes('实际文件'), 'ordinary .exe is not cluttered with a duplicate real path');
     await page.locator('[data-dialog-cancel]').click();
     await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
@@ -302,8 +304,8 @@ try {
   await test('228-B CCE-F5：真实浏览器点击名为 release.exe 的目录不弹可执行确认，直接按目录打开', async () => {
     await page.evaluate(() => {
       window.fixture.setResolve((path) => path.endsWith('release.exe')
-        ? { exists: true, path: 'C:\\work\\release.exe', directory: 'C:\\work', kind: 'directory', executable: false, realPath: null }
-        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' });
+        ? { exists: true, path: 'C:\\work\\release.exe', directory: 'C:\\work', kind: 'directory', realPath: null, decision: 'direct', reason: 'directory' }
+        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' });
       const anchor = document.createElement('a');
       anchor.id = 'dir-release-228b';
       anchor.setAttribute('href', 'C:/work/release.exe');
@@ -317,7 +319,7 @@ try {
     await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
     await page.waitForTimeout(150);
     const s = await state();
-    assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\release.exe', confirmed: false }, 'directory opened as a folder, never marked executable-confirmed');
+    assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\release.exe' }, 'directory opens as a folder with path alone, no confirmation witness');
     assert.equal(await page.locator('[data-dialog-box]').count(), 0, 'no executable confirmation for a directory named release.exe');
     await page.evaluate(() => {
       document.querySelector('#dir-release-228b')?.parentElement?.remove();
@@ -351,7 +353,7 @@ try {
   await test('本机不存在：普通点击回放交还宿主；Ctrl+点击中文错误提示像素可见', async () => {
     await page.evaluate(() => window.fixture.setResolve((path) => path.includes('missing')
       ? { exists: false, path, code: 'ENOENT' }
-      : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' }));
+      : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' }));
     await msgLink('C:/work/missing.pdf').click();
     await page.waitForFunction(() => window.fixture.hostClicks.some((c) => c.href === 'C:/work/missing.pdf' && c.isTrusted === false));
     let s = await state();
@@ -381,7 +383,7 @@ try {
       window.fixture.toastEmitter.emit();
       window.fixture.setResolve((path) => path.includes('missing')
         ? { exists: false, path: "C:\\Users\\O'Brien\\Private Docs\\Annual Report.txt", code: 'ENOENT' }
-        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' });
+        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' });
     });
     await msgLink('C:/work/missing.pdf').click({ modifiers: ['Control'] });
     await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.includes('无法在文件管理器中定位')));

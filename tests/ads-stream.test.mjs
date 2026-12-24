@@ -4,9 +4,9 @@ import { mkdtemp, writeFile, unlink, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { parseLinkTarget } from '../shared/local-path.ts';
-import { inspectLocalPath, probeLocalPath } from '../server/local-path.ts';
+import { captureTarget } from '../server/local-path.ts';
 import { openLocalPathWithDeps } from '../server/open-path.ts';
-import { isExecutablePath } from '../client/gesture.ts';
+import { classifyTarget } from '../server/target-policy.ts';
 
 // Test-only adapter over the production entry (parseLocalPath is no longer exported).
 const parseLocalPath = (href, mappings = []) => parseLinkTarget(href, mappings)?.path ?? null;
@@ -84,7 +84,7 @@ test('A3-4.1: Linux mappings cannot smuggle a stream suffix into the Windows pat
 
 test('A3-4.1: the executable-confirmation bypass is broken at the parse root', () => {
   // The plain base name still triggers the confirmation guard...
-  assert.equal(isExecutablePath('E:\\tools\\setup.exe'), true);
+  assert.equal(classifyTarget({ kind: 'file', openPath: 'E:\\tools\\setup.exe', realPath: 'E:\\tools\\setup.exe' }).decision, 'confirm');
   // ...but an ADS-suffixed href never resolves to a local path, so the gesture
   // layer never reaches the extension guard with a stream-suffixed name and the
   // click stays with Paseo's own link handling.
@@ -92,7 +92,7 @@ test('A3-4.1: the executable-confirmation bypass is broken at the parse root', (
   assert.equal(parseLocalPath('E:\\tools\\setup.exe:r6stream'), null);
 });
 
-test('A3-4.1: probeLocalPath/inspectLocalPath reject ADS suffixes even when stat would hit', { skip: WINDOWS_ONLY }, async () => {
+test('A3-4.1: captureTarget rejects ADS suffixes even when stat would hit', { skip: WINDOWS_ONLY }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'paseo-ctrl-click-ads-'));
   const file = join(dir, 'setup.exe');
   try {
@@ -102,11 +102,10 @@ test('A3-4.1: probeLocalPath/inspectLocalPath reject ADS suffixes even when stat
     await writeFile(`${file}:r6stream`, 'stream payload');
     for (const suffix of ['::$DATA', ':r6stream']) {
       const ads = `${file}${suffix}`;
-      await assert.rejects(probeLocalPath({ path: ads }), ADS_ERROR, ads);
-      await assert.rejects(inspectLocalPath({ path: ads }), ADS_ERROR, ads);
+      await assert.rejects(captureTarget({ path: ads }), ADS_ERROR, ads);
     }
     // Control: the base file still resolves normally.
-    const base = await probeLocalPath({ path: file });
+    const base = await captureTarget({ path: file });
     assert.equal(base.exists, true);
     assert.equal(base.kind, 'file');
     assert.equal(base.path, file);
@@ -125,13 +124,12 @@ test('A3-4.1: the server rejects any colon after the drive, including numeric on
   try {
     await writeFile(file, 'fixture');
     for (const suffix of [':12', ':12:3', '::', ':r6stream', '::$DATA']) {
-      await assert.rejects(probeLocalPath({ path: `${file}${suffix}` }), ADS_ERROR, suffix);
-      await assert.rejects(inspectLocalPath({ path: `${file}${suffix}` }), ADS_ERROR, suffix);
+      await assert.rejects(captureTarget({ path: `${file}${suffix}` }), ADS_ERROR, suffix);
     }
     // Forward slashes and an uppercase drive letter take the same rule.
-    await assert.rejects(probeLocalPath({ path: file.replace(/\\/g, '/') + ':r6stream' }), ADS_ERROR);
+    await assert.rejects(captureTarget({ path: file.replace(/\\/g, '/') + ':r6stream' }), ADS_ERROR);
     // Control: the plain file still resolves.
-    assert.equal((await probeLocalPath({ path: file })).exists, true);
+    assert.equal((await captureTarget({ path: file })).exists, true);
   } finally {
     await unlink(file);
     await rmdir(dir);
@@ -150,7 +148,8 @@ test('A3-4.1: openLocalPathWithDeps refuses ADS paths before launching anything'
     await assert.rejects(openLocalPathWithDeps({ path: `${file}:r6stream` }, deps), ADS_ERROR);
     assert.deepEqual(launched, []);
     // Control: the base file still goes through the injected launcher.
-    const result = await openLocalPathWithDeps({ path: file, confirmed: true }, deps);
+    const snapshot = await captureTarget({ path: file });
+    const result = await openLocalPathWithDeps({ path: file, confirmedTarget: snapshot.realPath ?? snapshot.path }, deps);
     assert.equal(result.kind, 'file');
     assert.equal(launched.length, 1);
     assert.equal(launched[0].path, file);

@@ -44,7 +44,7 @@ function makeEmitter() {
 }
 
 const controls = {
-  opens: [] as { path: string; confirmed: boolean }[],
+  opens: [] as { path: string; confirmedTarget?: string }[],
   reveals: [] as any[],
   diagnostics: [] as any[],
   resolveImpl: ((path: string) => any) | null,
@@ -127,14 +127,19 @@ const client = {
     fixture.rpcCalls.push({ name: contract.name, input });
     if (contract.name === openLocalPath.name) {
       if (f.openImpl) await f.openImpl(input.path);
-      f.opens.push({ path: input.path, confirmed: input.confirmed === true });
+      f.opens.push(input.confirmedTarget !== undefined
+        ? { path: input.path, confirmedTarget: input.confirmedTarget }
+        : { path: input.path });
       return {};
     }
     if (contract.name === resolveLocalPath.name) {
       if (f.resolveDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, f.resolveDelayMs));
       if (f.resolveImpl) return f.resolveImpl(input.path);
       const directory = input.path.replace(/[\\/][^\\/]*$/, "");
-      return { exists: true, path: input.path, directory, kind: "file" };
+      if (input.path === "C:\\work\\setup.exe") {
+        return { exists: true, path: input.path, directory, kind: "file", realPath: input.path, decision: "confirm", reason: "not-known-inert" };
+      }
+      return { exists: true, path: input.path, directory, kind: "file", realPath: input.path, decision: "direct", reason: "known-inert" };
     }
     if (contract.name === desktopDiagnosticRpc.name) {
       f.diagnostics.push(input);
