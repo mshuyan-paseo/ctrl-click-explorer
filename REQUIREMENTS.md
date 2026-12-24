@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-24`（派单 207-D：CCE-01/CCE-02 身份确认生命周期收尾、CCE-03/X-01 `@getpaseo/plugin` 精确对齐 `0.22.4`、清单底线抬升 `>=0.22.4`、REQ-05/07/08 验收与测试绑定同步、普通邮箱生产漏斗回归；前次 152-A SDK 对齐 `0.22.3`）
+- 最后更新：`2026-12-24`（派单 220-A 阶段二：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 220-M 共享母版（SHA-256 `f165b1e5…`，444 条向量）；既有脱敏测试 `tests/fix-215b-email-redaction.test.mjs` 补 220-M 回归经 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 覆盖引号内含 @、域字面量、`alice@example.网站优化` 保留“优化”、`alice@example.mov` 整封、`clip@2x.mov` 原样，精确输出与幂等；旧 217-M 副本先红后同步转绿；阶段一 REQ-07/变更记录结构与字节修复保持绿；全套门禁通过并推 `origin dev`；SDK/清单基线保持 `0.22.4` / `>=0.22.4`，版本保持 `0.5.4`。前次 220-A 阶段一：CCE-218B-DOC-01 文档结构修复与 REQ-09；218-B：217-M 续同步）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -125,8 +125,8 @@
   4. 端到端回归：D144 日志/外部原因用例按新契约更新（缺失文件提示显示原样目标路径；toast host API 原样转发组装文案；无桥日志整行脱敏；设置页 saveError 仍脱敏），新增 D146-CE-01 映射失败用例——真实 `showError` 输出同时包含换算前 Linux 路径与换算后 Windows 路径（打开失败分支与缺失 Ctrl+点击分支），而外部原因里的 `Program Files (x86)`/撇号路径/邮箱/`PGPASSWORD=…` 仍为占位符、零原文残留；真实无头浏览器用例同时验证可见目标、映射前后路径像素可见及外部原因零泄漏。
   5. **生产脱敏漏斗普通邮箱回归（CCE-03/X-01，派单 207-D）**：已核验 `shared/ui-error.ts` 的 `sanitizeUiError`（`mode:"all", redactEmails:true`）与 `sanitizeUiLogLine`（`mode:"all", redactEmails:true, maxLength:800`）及薄委托 `server/log-sanitize.ts` 的 `sanitizeLogLine` 均走共享权威 `redactPrivateText`；新增用例从生产导出直接输入普通邮箱 `alice@example.com`、带 `+tag` 的 `bob.smith+tag@corp.example.org`（含 `: note` 后缀），断言三者输出均为 `[邮箱已隐藏]` 占位且保留 `git config user.email failed for` / `contact` / `plain` 等诊断上下文、无 `@` 与邮箱片段残留；同一外部原因同时含 `first.last@example.com` 与主目录绝对路径时，邮箱占位可读且路径仍被遮。既有 D144-CE-03/D146-CE-01 的真实 `showError` 邮箱断言保持通过。
   6. **句末标点邮箱与资源名/版本回归（派单 215-B，同步 213-M 共享脱敏母版）**：`sync-gates --apply --repos ctrl-click-explorer` 同步 `shared/private-text-redaction.ts` 与 353 条 `tests/fixtures/path-redaction-vectors.json`，本仓 `shared/ui-error.ts` 继续只配置共享权威、无本地正则。`sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对 `Failed for alice@example.com.`、`SMTP rejected alice@example.com.`、`alice@example.com.`、`**alice@example.com.**`、`mail alice@example.com-` 整封遮为 `[邮箱已隐藏]` 并保留外部句点/连字符/Markdown 包裹；`icon@2x.webp`、`assets/icon@2x.png`、`left-pad@1.3.0-rc` 及二者混排原样保留不误遮；对 `sanitizeUiError` 与 `sanitizeUiLogLine`（严格 ≤800）扫描 0–300 字前缀零 `alice`/`example`/`@example`/`alice@` 明文或片段泄漏；`tests/fix-215b-email-redaction.test.mjs` 三条锁定。
-- 验证级别：`auto`
   7. **217-M 续同步与五类边界强回归（派单 218-B）**：`sync-gates --apply --repos ctrl-click-explorer` 将 `shared/private-text-redaction.ts`（SHA-256 `dbf9a776…`）与 353 条 `tests/fixtures/path-redaction-vectors.json` 同步为 217-M 根治版。`sanitizeUiError`、`sanitizeUiLogLine`、`sanitizeLogLine` 三出口精确输出并幂等：`SMTP rejected alice@example.com-please` → `SMTP rejected [邮箱已隐藏]-please`；`alice@example.中国`、`alice&bob@example.com`、`"alice ops"@example.com` → `[邮箱已隐藏]`；`联系 alice@例子.公司失败` → `联系 [邮箱已隐藏]失败`，尾词「失败」保留绝不被吞；`icon@2x.webp`、`left-pad@1.3.0-rc` 及句内形态原样可读，不出现任何误遮占位。`tests/fix-215b-email-redaction.test.mjs` 两条 218-B 强回归绑定如下。
+- 验证级别：`auto`
 - 自动化验证：
   - `tests/log-sanitize.test.mjs` :: `sanitizeLogLine redacts Bearer`
   - `tests/log-sanitize.test.mjs` :: `traceErrors logs a single bounded redacted line`
@@ -156,6 +156,31 @@
 - 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-24 派单 207-D 人工核对 OVERVIEW.md / INSTALL.md 现时态 SDK 叙述为 `0.22.4`、底线 `>=0.22.4`，与 package.json `0.22.4`、package-lock 及已安装 `@getpaseo/plugin`/`client`/`protocol`/`relay` `0.22.4`、清单 `>=0.22.4` 一致，历史条目保留；check-docs 机器门禁同步 PASS，`sync-gates --check --repos ctrl-click-explorer` PASS）。
 - 无法自动化的具体原因：文档现时态叙述与历史条目的区分属语义核对，确定性脚本门禁（check-requirements）校验结构而非文档措辞。
 
+### REQ-09：权威需求档案结构与文档字节完整性（派单 220-A）
+- 状态：`active`
+- 来源：用户原始指令（2026-12-24 派单 220-A，依据 `artifacts/self-check-204/final-zero-219-z2.md` CCE-218B-DOC-01）。**未发版**：仅推 `origin dev`，不改 `main`、不打 tag、不改版本号（保持 `0.5.4`）。
+- 原始需求：维护者与发版审计按 REQUIREMENTS.md 权威章节阅读时，REQ-07 的编号验收项 1–7 必须全部位于「验收场景与真实宿主契约」列表内并排在「验证级别」「自动化验证」之前；需求变更记录必须位于「需求变更记录」章节内且最新记录置顶；「最后更新」摘要反映当前状态；本仓全部 Markdown 不含游离 CR 及除 LF/TAB 外的 C0 控制字符。
+- 验收场景与真实宿主契约：
+  1. REQ-07「验收场景与真实宿主契约」下的编号列表为连续的 1–7，第 7 条为派单 218-B 的 217-M 续同步与五类边界强回归；「验证级别：`auto`」「自动化验证：」位于全部编号验收项之后，验证块中不再残留脱出编号列表的 217-M 段落。
+  2. 「需求变更记录」章节内首条为派单 220-A（本项文档结构修复），其下紧邻派单 218-B 记录，再后为 215-B/207-D 等既有历史记录；218-B 记录不再出现在「非目标与显式取舍」章节；「最后更新」摘要同步到 220-A 并保留 218-B/207-D 脉络与 0.22.4 基线。
+  3. 本仓全部 Markdown 文件按字节扫描无游离 CR、无除 LF/TAB 外的 C0 控制字符（既有成对 CRLF 属正常换行）；结构断言由新增 `tests/doc-structure.test.mjs` 两条自动化绑定锁定。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/doc-structure.test.mjs` :: `220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change record live in their authoritative sections`
+  - `tests/doc-structure.test.mjs` :: `220-A CCE-218B-DOC-01: every repo Markdown is free of stray CR and non-LF/TAB C0 control bytes`
+
+### REQ-10：派单 220-A 阶段二 220-M 共享脱敏母版同步、444 向量与真实出口回归
+- 状态：`active`
+- 来源：用户原始指令（2026-12-24 派单 220-A 阶段二；母版 `private-text-redaction.ts` SHA-256 `f165b1e5…`、`path-redaction-vectors.json` SHA-256 `a711ddcb…` 共 444 条）。**未发版**：仅推 `origin dev`，不改 main/tag/版本号（保持 `0.5.4`）。
+- 原始需求：同步 220-M 共享脱敏母版与 444 条向量；真实生产出口 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对引号内含 @、域字面量、中文后缀保留“优化”、`.mov` 真 TLD 遮蔽、`clip@2x.mov` 资源名保留给出精确且幂等输出；旧 217-M 副本先红后同步转绿；需求档案结构/字节回归保持绿。
+- 验收场景与真实宿主契约：
+  1. `shared/private-text-redaction.ts` 与 `tests/fixtures/path-redaction-vectors.json`（444 条）经 `sync-gates --apply --repos ctrl-click-explorer` 同步；历史 218-B/215-B 的 353 向量记录保留。
+  2. 既有脱敏测试 `tests/fix-215b-email-redaction.test.mjs` 补 220-M 组：`sanitizeUiError`、`sanitizeUiLogLine`、`sanitizeLogLine` 对 `"alice@example.com"@example.org` → `[邮箱已隐藏]`、`user@[192.168.1.1]` → `[邮箱已隐藏]`、`alice@example.网站优化` → `[邮箱已隐藏]优化`（保留“优化”）、`alice@example.mov` → `[邮箱已隐藏]`、`clip@2x.mov` 原样可读；逐出口精确输出与幂等、无地址片段泄漏。
+  3. 旧 217-M 副本上 220-M 新用例红（引号本地部只遮内层 `"[邮箱已隐藏]"@example.org`），同步后绿；`tests/doc-structure.test.mjs` 结构与 Markdown 字节回归随新增 220-A 阶段二变更记录同步保持绿。证据 `artifacts/self-check-204/fix-220a/stage2/`（不入 Git）。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/fix-215b-email-redaction.test.mjs` :: `220-M CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine handle quoted-@, domain-literal, Chinese suffix and .mov exactly`
+
 ## 非目标与显式取舍
 
 - 仅 Windows 桌面本机守护接管；浏览器/手机端/非 Windows 不启用（OVERVIEW 明示）。
@@ -163,9 +188,14 @@
 - `confirmed` 为客户端防误点契约，非服务端鉴权边界（源码与 OVERVIEW 明示）。
 - 本次 51-D 仅推 dev，不发版、不改版本号、不动 main、不打 tag、不安装/重载插件或重启 Paseo。
 
-- `2026-12-24`（派单 218-B，阶段二终轮收敛 B 批，基线 dev v0.5.4 `9af5bfc`，仅推 `origin dev`、版本保持 `0.5.4`、不改 main/tag/不跑 release/不装机）：经 `node scripts/sync-gates.mjs --apply --repos ctrl-click-explorer` 续同步 217-M 共享脱敏母版（SHA-256 `dbf9a776…`）与 353 条向量；`tests/fix-215b-email-redaction.test.mjs` 追加两条 218-B 强回归锁定 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对连字符后缀、IDN TLD、atext 特殊字符、带引号 local-part 的精确遮蔽并幂等、CJK TLD 尾词「失败」保留，以及 `icon@2x.webp`/`left-pad@1.3.0-rc` 不误伤。先红后绿与全套门禁日志见 `artifacts/self-check-204/fix-218b/`（不入 Git）。
-
 ## 需求变更记录
+
+- `2026-12-24`（派单 220-A 阶段二，基线 dev `398c733` / v0.5.4，仅推 `origin dev`、不发版、不改版本号）：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 220-M 共享母版 `shared/private-text-redaction.ts`（SHA-256 `f165b1e5…`）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `a711ddcb…`，444 条）；`tests/fix-215b-email-redaction.test.mjs` 补 220-M 组经 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 精确断言引号内含 @、域字面量、中文后缀保留“优化”、`.mov` 整封与 `clip@2x.mov` 原样并幂等，旧 217-M 副本先红后同步转绿；阶段一 `tests/doc-structure.test.mjs` 同步 220-A 双阶段记录顺序并保持结构与 Markdown 字节 0 违规。历史 218-B/215-B 的 353 记录保留。新增 REQ-10 与绑定、`OVERVIEW.md` Unreleased 同步；证据 `artifacts/self-check-204/fix-220a/stage2/`（不入 Git）。
+
+
+- `2026-12-24`（派单 220-A 阶段一，基线 dev v0.5.4 `398c733`，仅推 dev 不发版、不改版本号/母版）：修复 CCE-218B-DOC-01——将 REQ-07 验收第 7 条（217-M 续同步与五类边界强回归，派单 218-B）移回「验收场景与真实宿主契约」编号列表尾、位于「验证级别」「自动化验证」之前；将 218-B 需求变更记录移回「需求变更记录」章节并置顶；「最后更新」摘要同步为当前状态；新增 REQ-09 与 `tests/doc-structure.test.mjs` 结构与字节回归，锁定 218-B 验收项/变更记录归属与全部 Markdown 无游离 CR、无非 LF/TAB 的 C0 控制字符。
+
+- `2026-12-24`（派单 218-B，阶段二终轮收敛 B 批，基线 dev v0.5.4 `9af5bfc`，仅推 `origin dev`、版本保持 `0.5.4`、不改 main/tag/不跑 release/不装机）：经 `node scripts/sync-gates.mjs --apply --repos ctrl-click-explorer` 续同步 217-M 共享脱敏母版（SHA-256 `dbf9a776…`）与 353 条向量；`tests/fix-215b-email-redaction.test.mjs` 追加两条 218-B 强回归锁定 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对连字符后缀、IDN TLD、atext 特殊字符、带引号 local-part 的精确遮蔽并幂等、CJK TLD 尾词「失败」保留，以及 `icon@2x.webp`/`left-pad@1.3.0-rc` 不误伤。先红后绿与全套门禁日志见 `artifacts/self-check-204/fix-218b/`（不入 Git）。
 
 - `2026-12-24`（派单 215-B，EMAIL-01 / Z2-211-01/02/06，基线 dev v0.5.4 `9692dab`，仅推 `origin dev`、版本保持 `0.5.4`）：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 213-M 共享脱敏母版与 353 条向量；新增 `tests/fix-215b-email-redaction.test.mjs` 三条强回归（句末 `.`/`-`/Markdown 邮箱精确遮蔽、`icon@2x.webp`/`left-pad@1.3.0-rc` 保留、0–300 前缀/800 日志上限零明文/片段扫描）。旧共享母版上三条全红（句末邮箱原样、资源名/版本被误遮），修后全绿。先红后绿与全套门禁证据见 `artifacts/self-check-204/fix-215b/`（不入 Git）。
 - `2026-12-24`（派单 207-D，基线 dev `4a867a75` / v0.5.4，仅推 dev 不发版、不改版本号/不打 tag）：**CCE-01/CCE-02 生命周期收尾 + CCE-03/X-01 宿主基线 0.22.4 对齐（先红后绿）**——

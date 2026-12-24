@@ -106,3 +106,31 @@ test('218-B CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine keep ico
     }
   }
 });
+
+// 派单 220-M（444 条向量）：引号内含 @、域字面量、中文后缀保留、.mov 真 TLD 遮蔽、资源倍率 clip@2x.mov 保留。
+const EMAIL_CASES_220M = [
+  ['"alice@example.com"@example.org', '[邮箱已隐藏]'],
+  ['user@[192.168.1.1]', '[邮箱已隐藏]'],
+  ['alice@example.网站优化', '[邮箱已隐藏]优化'],
+  ['alice@example.mov', '[邮箱已隐藏]'],
+  ['clip@2x.mov', 'clip@2x.mov'],
+];
+
+test('220-M CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine handle quoted-@, domain-literal, Chinese suffix and .mov exactly', () => {
+  for (const [input, expected] of EMAIL_CASES_220M) {
+    for (const [name, fn] of EXITS_218B) {
+      const out = fn(input);
+      assert.equal(out, expected, `${name} 220-M exact output for ${input}`);
+      assert.equal(fn(out), out, `${name} 220-M idempotent for ${input}`);
+    }
+  }
+  for (const raw of ['"alice@example.com"@example.org', 'user@[192.168.1.1]', 'alice@example.网站优化', 'alice@example.mov']) {
+    const out = sanitizeUiError(raw);
+    for (const fragment of ['alice@', 'example.com', 'example.org', '192.168.1.1', 'example.网站', 'example.mov']) {
+      assert.ok(!out.includes(fragment), `220-M leaked ${fragment} from ${raw}: ${out}`);
+    }
+  }
+  const readable = sanitizeLogLine('clip@2x.mov');
+  assert.equal(readable, 'clip@2x.mov', '220-M asset multiplier with movie extension stays readable');
+  assert.ok(!/[\[<]/.test(readable), '220-M readable asset contains no placeholder');
+});
