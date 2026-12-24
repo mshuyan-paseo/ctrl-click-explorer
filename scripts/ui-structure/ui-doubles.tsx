@@ -1,9 +1,14 @@
 /**
  * Faithful test doubles for @getpaseo/plugin/client/ui — canonical-v3 G2 core.
  *
- * PROVENANCE / VERSION: SettingsCard below reproduces VERBATIM the host implementation
- * of Paseo v0.20.3 (packages/app/src/components/settings/index.tsx, quoted in COMMON-R6
- * §5.1): Children.toArray over DIRECT children, one wrapper View per child, rowBorder on
+ * Current host baseline (dispatch 207-D, 2026-12-24): Paseo / installed
+ * @getpaseo/plugin 0.22.4. The ui-structure suite's alignment guard and structure
+ * checks pass against 0.22.4; the 0.20.3/0.21.x notes below are historical
+ * provenance and remain as verification history.
+ *
+ * PROVENANCE / VERSION (historical origin): SettingsCard below was first reproduced VERBATIM
+ * from the host implementation of Paseo v0.20.3 (packages/app/src/components/settings/index.tsx,
+ * quoted in COMMON-R6 §5.1): Children.toArray over DIRECT children, one wrapper View per child, rowBorder on
  * all but the first. Children.toArray flattens arrays but NOT Fragments or custom
  * components. If the host changes this semantics, re-verify against the installed host
  * web-ui bundle (R4 host-settings-card-evidence.txt method) and bump this header.
@@ -19,7 +24,7 @@
  *    row-control marker View. SettingsGroup is the host's deprecated alias of
  *    SettingsSection with identical slot semantics (host module 1565).
  *
- * 0.21.5 re-check (Impl-4, 2026-12-17; arch-3 §1.5 / SC-A4): value exports re-verified
+ * Historical 0.21.5 re-check (Impl-4, 2026-12-17; arch-3 §1.5 / SC-A4): value exports re-verified
  * against the installed @getpaseo/plugin 0.21.5 dist/client/ui.d.ts — 33/33 aligned
  * (alignment-guard PASS). SettingsCard divider semantics (Children.toArray over DIRECT
  * children) and the info/trailing heading-slot semantics are unchanged in the 0.21.5

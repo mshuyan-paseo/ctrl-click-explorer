@@ -14,9 +14,10 @@ const FILE_URL_PREFIX = /^file:\/{1,3}(?=[a-z]:[\\/])/i;
 // file:///e/x and file:/e/x carry a POSIX path; file://server/x is a network share.
 const POSIX_FILE_URL_PREFIX = /^file:\/{0,2}(?=\/(?!\/))/i;
 
-// Line reference syntax Paseo 0.20.3 accepts when it classifies a token as a file
-// link (classifyAssistantFileLink in the app bundle). A suffix only counts when
-// its numbers are valid; otherwise the text is part of the file name.
+// Line reference syntax Paseo 0.22.4 accepts when it classifies a token as a file
+// link (classifyAssistantFileLink in the app bundle; unchanged since 0.20.3). A
+// suffix only counts when its numbers are valid; otherwise the text is part of
+// the file name.
 const HASH_LINES = /^L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/i;
 const COLON_LINES = /^(.+?):(\d+)(?::\d+)?(?:-(\d+)(?::\d+)?)?$/;
 const PAREN_LINES = /^(.+?)\((\d+)(?:,\d+)?(?:-(\d+)(?:,\d+)?)?\)$/;

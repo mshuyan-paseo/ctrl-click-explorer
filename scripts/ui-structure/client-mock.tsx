@@ -1,9 +1,12 @@
 /**
  * @getpaseo/plugin/client stand-in — canonical-v3 G2 core (v3-r2).
  *
- * PROVENANCE: export surface = the 30 runtime value exports of @getpaseo/plugin@0.20.3
- * dist/client/index.d.ts; re-verified unchanged (30/30) against the installed
- * @getpaseo/plugin 0.21.5 (alignment-guard.mjs PASS; Impl-4, 2026-12-17, arch-3 SC-A4).
+ * PROVENANCE: export surface = the 30 runtime value exports first recorded from
+ * @getpaseo/plugin@0.20.3 dist/client/index.d.ts; re-verified unchanged (30/30)
+ * against the installed @getpaseo/plugin 0.21.5 (alignment-guard.mjs PASS;
+ * Impl-4, 2026-12-17, arch-3 SC-A4 — historical). Current host baseline:
+ * installed @getpaseo/plugin 0.22.4 (dispatch 207-D re-check, 2026-12-24;
+ * alignment-guard PASS against the installed 0.22.4 package).
  * Shapes follow the SDK .d.ts contracts; host-runtime-dependent behavior is either
  * documented-minimal (empty collections, null snapshots, loading states) or recorded
  * and explicitly rejected with injection guidance — never a fabricated success.

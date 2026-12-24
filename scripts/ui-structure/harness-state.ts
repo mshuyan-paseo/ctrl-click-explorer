@@ -1,6 +1,8 @@
 /**
  * Mutable harness state shared by the client/ui mocks and scenario tests — canonical-v3 G2 core.
- * v3-r2: extended to cover the full SDK 0.20.3 /client surface (CANON-V3-R2 §2).
+ * v3-r2: extended to cover the full SDK /client surface (CANON-V3-R2 §2; first
+ * recorded against 0.20.3). Current host baseline: installed @getpaseo/plugin
+ * 0.22.4 (dispatch 207-D re-check, 2026-12-24).
  * Scenario tests configure the fields below before rendering and call resetHarness()
  * between scenarios. Every record array is reset by resetHarness().
  */

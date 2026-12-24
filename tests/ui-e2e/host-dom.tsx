@@ -1,15 +1,19 @@
 /**
  * Faithful DOM host doubles for the real-browser UI gate (dispatch 82-B2, G5).
  *
- * PROVENANCE / VERSION: rendered semantics verified against the installed Paseo
- * 0.22.1 desktop web bundle (D:\software\Paseo\resources\app-dist\_expo\static\js\web):
+ * PROVENANCE / VERSION: rendered semantics were first verified against the
+ * installed Paseo 0.22.1 desktop web bundle
+ * (D:\software\Paseo\resources\app-dist\_expo\static\js\web); they are carried
+ * forward for the current 0.22.4 baseline, whose real app-dist bundle still
+ * renders `data-message-id` on every chat row (audit-205-c §1.3):
  *  - PageLayout: container {flex:1, backgroundColor:surface0}; ScrollView {flex:1}
  *    carrying the passed testID (settings-detail-scroll-body); content
  *    {padding:spacing[4], paddingTop:spacing[6], width:100%, maxWidth:720 (default)
  *    / 1080 (wide), alignSelf:center}. Header row above the scroll body.
  *  - SettingsCard: Children.toArray over DIRECT children, one wrapper View per
  *    child, rowBorder on all but the first (same semantics as the repo's
- *    scripts/ui-structure/ui-doubles.tsx provenance header, re-verified 0.22.1).
+ *    scripts/ui-structure/ui-doubles.tsx provenance header; historical
+ *    0.22.1 re-check, retained for the 0.22.4 baseline).
  *  - SettingsInput: host FormTextInput is UNCONTROLLED (initialValue), exposes
  *    focus/blur/getText/replaceText; replaceText sets the native value WITHOUT
  *    firing onChangeText (host bundle replaceText implementation).
@@ -306,7 +310,7 @@ export function Loading() {
 }
 
 // ---------------------------------------------------------------------------
-// Host PageLayout shell (0.22.1 contract, see provenance header)
+// Host PageLayout shell (0.22.4 baseline contract, see provenance header)
 // ---------------------------------------------------------------------------
 
 export function PageLayout({ title, testID, children, width = "default" }: { title?: string; testID?: string; children?: ReactNode; width?: "default" | "wide" }) {

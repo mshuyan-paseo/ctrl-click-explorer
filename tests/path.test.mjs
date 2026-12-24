@@ -20,7 +20,7 @@ test('handles encoded paths and removes source line references', () => {
   assert.equal(parseLocalPath('C:/code/a.ts#L10C5-L20C8'), 'C:\\code\\a.ts');
 });
 
-test('accepts every line reference Paseo 0.20.3 recognises on inline-code paths', () => {
+test('accepts every line reference Paseo 0.22.4 recognises on inline-code paths (unchanged since 0.20.3)', () => {
   for (const href of [
     'C:/code/a.ts(12)', 'C:/code/a.ts(12,3)', 'C:/code/a.ts(12-20)', 'C:/code/a.ts(12,3-20,5)',
     'C:/code/a.ts line 12', 'C:/code/a.ts lines 12-20', 'C:/code/a.ts#L12-20',

@@ -103,8 +103,9 @@ export const NOT_READY_REPORT_ROUNDS = 3;
 
 /**
  * Paseo marks every rendered chat row container with `data-message-id` (all
- * three row render paths in the 0.20.3 renderer set it). That attribute is
- * this plugin's only dependency for locating the message area.
+ * three row render paths in the current 0.22.4 renderer set it; the attribute
+ * has been present since the 0.20.3 renderer). That attribute is this plugin's
+ * only dependency for locating the message area.
  * `data-message-text` is only ever queried by the host, never assigned, so
  * selecting on it would be a phantom dependency.
  */
@@ -125,12 +126,61 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error(message)), ms);
+/**
+ * Bounds `work` by `ms`. When the optional lifetime `signal` aborts, the timer
+ * is cleared at once and the wait rejects immediately: the caller stops
+ * waiting for `work` (which keeps running) instead of holding a timer until
+ * the bound would have expired. The three-argument form is unchanged.
+ */
+function withTimeout<T>(work: Promise<T>, ms: number, message: string, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) {
+    // `work` was already started by the caller; keep a late rejection handled.
+    work.catch(() => {});
+    return Promise.reject(new Error(message));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = (action: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+      signal?.removeEventListener("abort", onAbort);
+      action();
+    };
+    const onAbort = () => settle(() => reject(new Error(message)));
+    timer = setTimeout(() => settle(() => reject(new Error(message))), ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => settle(() => resolve(value)),
+      (reason) => settle(() => reject(reason)),
+    );
   });
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Waits for an injected retry sleep, but stops waiting as soon as the lifetime
+ * signal aborts, even if the injected sleep itself ignores the abort. A late
+ * settlement of the original sleep is then ignored.
+ */
+function waitForRetry(sleep: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return sleep;
+  if (signal.aborted) {
+    sleep.catch(() => {});
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    function finish() {
+      if (settled) return;
+      settled = true;
+      signal!.removeEventListener("abort", onAbort);
+      resolve();
+    }
+    function onAbort() { finish(); }
+    signal.addEventListener("abort", onAbort, { once: true });
+    sleep.then(finish, finish);
+  });
 }
 
 export { isExecutablePath } from "../shared/executable.ts";
@@ -148,6 +198,12 @@ export type IdentityOptions = {
   sleep: (ms: number) => Promise<void>;
   /** Stops retrying; a lookup that settles afterwards is ignored. */
   isCancelled: () => boolean;
+  /**
+   * Lifetime abort: when it fires, pending bounded lookups and the retry sleep
+   * stop waiting at once and the loop returns `query-failed`. Optional so the
+   * poll-only `isCancelled` contract keeps working for existing callers.
+   */
+  signal?: AbortSignal;
   /**
    * Called once when a bounded round ends without both ids, classifying why:
    * the bridge never answered (`desktop-bridge-failed`), the bridge answered but
@@ -213,29 +269,34 @@ export async function confirmLocalIdentity(options: IdentityOptions): Promise<Id
   let lastDesktopPayload: unknown;
   let lastNativeId: string | null = null;
   let lastInstallationId: string | null = null;
+  const cancelled = () => Boolean(options.signal?.aborted) || options.isCancelled();
   // Each side settles on its own so a failure of one never hides a success of
   // the other; a hanging or failing lookup is indistinguishable from "not
   // ready yet" and simply yields no id for this attempt.
   const settle = async (work: () => Promise<unknown>): Promise<unknown> => {
+    if (cancelled()) return undefined;
     try {
-      return await withTimeout(work(), options.timeoutMs, "identity lookup timed out");
+      return await withTimeout(work(), options.timeoutMs, "identity lookup timed out", options.signal);
     } catch {
       return undefined;
     }
   };
   for (let attempt = 0; ; attempt += 1) {
+    // Unloading while the previous retry was sleeping must end the loop here:
+    // a disposed installation never starts another round of desktop/host lookups.
+    if (cancelled()) return "query-failed";
     const [native, installation] = await Promise.all([
       settle(() => options.invoke("desktop_daemon_status")),
       settle(() => options.getDaemonIdentity()),
     ]);
-    if (options.isCancelled()) return "query-failed";
+    if (cancelled()) return "query-failed";
     if (native !== undefined) { desktopEverResponded = true; lastDesktopPayload = native; }
     const localId = serverIdOf(native);
     const installationId = serverIdOf(installation);
     if (localId) { nativeEverKnown = true; lastNativeId = localId; }
     if (installationId) { installationEverKnown = true; lastInstallationId = installationId; }
     if (localId && installationId) return localId === installationId ? "match" : "mismatch";
-    if (options.isCancelled()) return "query-failed";
+    if (cancelled()) return "query-failed";
     if (attempt >= options.retryDelaysMs.length) {
       // The bridge takes precedence: without a usable desktop answer nothing
       // can be confirmed, even if the identity lookup also failed. A bridge
@@ -256,7 +317,10 @@ export async function confirmLocalIdentity(options: IdentityOptions): Promise<Id
       });
       return "query-failed";
     }
-    await options.sleep(options.retryDelaysMs[attempt]!);
+    await waitForRetry(options.sleep(options.retryDelaysMs[attempt]!), options.signal);
+    // The sleep may have ended because the plugin was unloaded: never re-enter
+    // the lookup loop after a cancelled wait.
+    if (cancelled()) return "query-failed";
   }
 }
 
@@ -281,7 +345,8 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const roundDelays = surface.identityRoundDelaysMs ?? DEFAULT_IDENTITY_ROUND_DELAYS_MS;
   const persistentReportRounds = surface.persistentReportRounds ?? PERSISTENT_REPORT_ROUNDS;
   const notReadyReportRounds = surface.notReadyReportRounds ?? NOT_READY_REPORT_ROUNDS;
-  const sleepAbort = new AbortController();
+  /** Lifetime signal: cleanup aborts retry sleeps and every bounded wait at once. */
+  const disposeAbort = new AbortController();
   let roundTimer: ReturnType<typeof setTimeout> | undefined;
   /** Consecutive daemon-not-ready rounds (kept separate from persistentFailures). */
   let notReadyRounds = 0;
@@ -289,6 +354,8 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   let persistentFailures = 0;
   /** Settings screen already registered by a persistent-failure or invoke-missing path. */
   let settingsOnlyRegistered = false;
+  /** Stop of the settings-only contribution, tracked so a later remote mismatch can revoke it. */
+  let settingsOnlyStop: (() => void) | undefined;
   /** One report per reason per installation: retries and remounts never spam the host log. */
   const reportedReasons = new Set<DesktopDiagnostic["reason"]>();
   const report = (diagnostic: DesktopDiagnostic) => {
@@ -308,7 +375,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   });
   const timeoutMessage = () => `操作超时（超过 ${Math.round(timeoutMs / 1000)} 秒未响应）`;
   /** One backend RPC is bounded; a human confirmation is deliberately not. */
-  const timed = <T>(work: Promise<T>): Promise<T> => withTimeout(work, timeoutMs, timeoutMessage());
+  const timed = <T>(work: Promise<T>): Promise<T> => withTimeout(work, timeoutMs, timeoutMessage(), disposeAbort.signal);
 
   /**
    * One click's work. Timing out or unloading only stops the waiting; the
@@ -421,12 +488,32 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   const registerSettingsOnly = () => {
     if (!active || settingsOnlyRegistered) return;
     settingsOnlyRegistered = true;
-    if (actions.registerSettingsScreen) stops.push(actions.registerSettingsScreen());
+    if (actions.registerSettingsScreen) {
+      const stop = actions.registerSettingsScreen();
+      settingsOnlyStop = stop;
+      stops.push(stop);
+    }
+  };
+  /**
+   * CCE-02: a settings-only screen kept during a persistent local-bridge
+   * outage must disappear once the bridge recovers and proves this
+   * installation belongs to a remote daemon. Its stop is removed from the
+   * lifetime list so the final cleanup never calls it a second time.
+   */
+  const revokeSettingsOnly = () => {
+    if (!settingsOnlyRegistered) return;
+    settingsOnlyRegistered = false;
+    const stop = settingsOnlyStop;
+    settingsOnlyStop = undefined;
+    if (!stop) return;
+    const index = stops.indexOf(stop);
+    if (index >= 0) stops.splice(index, 1);
+    stop();
   };
   const identityInvoke = desktop.invoke;
   const identityTimeoutMs = surface.identityTimeoutMs ?? DEFAULT_IDENTITY_TIMEOUT_MS;
   const identityRetryDelaysMs = surface.identityRetryDelaysMs ?? DEFAULT_IDENTITY_RETRY_DELAYS_MS;
-  const identitySleep = surface.sleep ?? ((ms: number) => defaultSleep(ms, sleepAbort.signal));
+  const identitySleep = surface.sleep ?? ((ms: number) => defaultSleep(ms, disposeAbort.signal));
   const scheduleRound = (round: number) => {
     if (!active) return;
     const delay = roundDelays.length
@@ -450,6 +537,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
       retryDelaysMs: identityRetryDelaysMs,
       sleep: identitySleep,
       isCancelled: () => !active,
+      signal: disposeAbort.signal,
       onQueryFailed: (failure, ctx) => {
         if (!active) return;
         if (failure === "daemon-not-ready") {
@@ -509,7 +597,12 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
       }
       return;
     }
-    if (confirmation === "mismatch") return; // normal remote case: silent and final
+    if (confirmation === "mismatch") {
+      // Normal remote case: silent and final. A settings-only screen that was
+      // kept while the local bridge looked broken must not survive this proof.
+      revokeSettingsOnly();
+      return;
+    }
     scheduleRound(round);
   }
   if (actions.getDaemonIdentity) {
@@ -529,7 +622,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
   }
   return () => {
     active = false;
-    sleepAbort.abort();
+    disposeAbort.abort();
     if (roundTimer !== undefined) { clearTimeout(roundTimer); roundTimer = undefined; }
     if (listening) doc.removeEventListener("click", click, true);
     for (const stop of stops.splice(0)) stop();

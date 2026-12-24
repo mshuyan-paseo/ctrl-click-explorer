@@ -4,7 +4,8 @@
  *
  * The tree is what the HOST would render: Fragments, arrays, custom components and HOCs
  * are already resolved by React; SettingsCard's Children.toArray wrapping is reproduced
- * verbatim by the double (host v0.20.3, COMMON §5.1). Assertions:
+ * verbatim by the double (host contract first recorded on v0.20.3, COMMON §5.1; current
+ * baseline Paseo 0.22.4, dispatch 207-D). Assertions:
  *   U5  each SettingsCard direct-child slot holds AT MOST ONE host row component.
  *       0-row slots are legal custom content (action Views, Text notices, self-bordered
  *       cards) and are only counted in stats. >=2 rows is the missing-divider defect.

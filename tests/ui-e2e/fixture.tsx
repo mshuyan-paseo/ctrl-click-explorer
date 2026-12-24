@@ -9,7 +9,8 @@
  *  - the executable confirmation rides `window.paseoDesktop.dialog.ask`, rendered
  *    here as a real DOM modal with the host's okLabel/cancelLabel buttons;
  *  - the settings screen is the production `PathMappingSettings` rendered inside
- *    the faithful 0.22.1 PageLayout scroll shell;
+ *    the faithful PageLayout scroll shell (host baseline Paseo 0.22.4; the
+ *    double was first modelled on the 0.22.1 contract);
  *  - RPCs are recorded; resolvePath results are fixture-controlled so missing
  *    files and delays can be exercised without a daemon.
  *

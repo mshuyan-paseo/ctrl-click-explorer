@@ -13,6 +13,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import contribute from '../index.server.ts';
 import { installClickExplorer } from '../client/gesture.ts';
+import { sanitizeUiError, sanitizeUiLogLine } from '../shared/ui-error.ts';
+import { sanitizeLogLine } from '../server/log-sanitize.ts';
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -192,4 +194,28 @@ test('D146-CE-01: mapped-path failures show both the clicked Linux path and mapp
   } finally {
     missing.cleanup();
   }
+});
+
+// Dispatch 207-D (CCE-03/X-01): the production error/log funnels already opt
+// into generic email redaction; lock that down with ordinary addresses so a
+// future edit to the shared configuration cannot silently expose them.
+test('207-D CCE-03: production sanitizeUiError and sanitizeUiLogLine redact ordinary email addresses', () => {
+  const cases = [
+    ['git config user.email failed for alice@example.com', 'git config user.email failed for [邮箱已隐藏]'],
+    ['contact bob.smith+tag@corp.example.org: note', 'contact [邮箱已隐藏]: note'],
+    ['plain alice@example.com here', 'plain [邮箱已隐藏] here'],
+  ];
+  for (const [input, expected] of cases) {
+    for (const [name, funnel] of [['sanitizeUiError', sanitizeUiError], ['sanitizeUiLogLine', sanitizeUiLogLine], ['sanitizeLogLine', sanitizeLogLine]]) {
+      const out = funnel(input);
+      assert.equal(out, expected, `${name} redacts the ordinary address and keeps the surrounding reason`);
+      assert.ok(!out.includes('alice@example.com') && !out.includes('bob.smith+tag@corp.example.org') && !out.includes('@'), `${name} keeps no email fragment: ${out}`);
+    }
+  }
+  // Combined private context: an ordinary address next to another home path
+  // stays hidden while the diagnostic placeholder remains readable.
+  const out = sanitizeUiError('upload rejected for first.last@example.com while saving C:\\Users\\alice\\report.txt');
+  assert.ok(out.includes('[邮箱已隐藏]'), `email placeholder present: ${out}`);
+  assert.ok(!out.includes('first.last@example.com') && !out.includes('example.com'), `ordinary email must not leak: ${out}`);
+  assert.ok(!out.includes('C:\\Users\\alice') && !out.includes('report.txt'), `path still hidden alongside email: ${out}`);
 });

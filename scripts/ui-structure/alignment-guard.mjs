@@ -4,6 +4,8 @@
  * Verifies that the three standard doubles export EXACTLY the runtime value export
  * surface of the corresponding @getpaseo/plugin entry (missing AND extra names fail).
  * Runs automatically in both runner adapters BEFORE any scenario test loads.
+ * Current host baseline (dispatch 207-D, 2026-12-24): installed @getpaseo/plugin
+ * 0.22.4; this guard passes against it. Version notes below are historical.
  *
  * Method & reliability (CANON-V3-R2 report §3):
  *  - SDK side: parses the installed package's dist/*.d.ts export statements.

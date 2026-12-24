@@ -446,9 +446,10 @@ test('Ctrl+click on a missing local file shows error and does not replay', async
 // ---------------------------------------------------------------------------
 
 test('the default message-area selector depends only on data-message-id', () => {
-  // The 0.20.3 renderer sets data-message-id on every chat row container;
-  // data-message-text is only ever queried by the host, never assigned, so
-  // relying on it would be a phantom dependency (CC-R2-P2-2).
+  // The current 0.22.4 renderer sets data-message-id on every chat row
+  // container (as it has since 0.20.3); data-message-text is only ever queried
+  // by the host, never assigned, so relying on it would be a phantom
+  // dependency (CC-R2-P2-2).
   assert.equal(DEFAULT_MESSAGE_LINK_SELECTOR, '[data-message-id]');
 });
 

@@ -1,10 +1,12 @@
 /**
  * @getpaseo/plugin root-entry stand-in — canonical-v3 G2 core (v3-r2).
  *
- * PROVENANCE: behavior mirrors @getpaseo/plugin@0.20.3 dist/{rpc,settings,attachments,icons}.js
- * VERBATIM (the root entry's dist JS is a real implementation, not a stub). The export
- * surface is exactly the 9 runtime value exports of dist/index.d.ts; `definePlugin`
- * (present in earlier drafts) does NOT exist in SDK 0.20.3 and was removed.
+ * PROVENANCE (historical origin): behavior was mirrored from @getpaseo/plugin@0.20.3
+ * dist/{rpc,settings,attachments,icons}.js VERBATIM (the root entry's dist JS is a real
+ * implementation, not a stub). The export surface is exactly the 9 runtime value exports of
+ * dist/index.d.ts; `definePlugin` (present in earlier drafts) did NOT exist in SDK 0.20.3
+ * and was removed. Current host baseline: installed @getpaseo/plugin 0.22.4 (dispatch
+ * 207-D re-check, 2026-12-24; alignment-guard PASS against the installed 0.22.4 package).
  * The alignment guard (alignment-guard.mjs) verifies this surface against the installed SDK.
  */
 import { z } from "zod";

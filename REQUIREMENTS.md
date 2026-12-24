@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-23`（派单 152-A：SDK `@getpaseo/plugin` 精确对齐 `0.22.3`，运行底线保持 `>=0.22.2`，REQ-08 现时态叙述同步；前次 146-N 返工与 144 脱敏）
+- 最后更新：`2026-12-24`（派单 207-D：CCE-01/CCE-02 身份确认生命周期收尾、CCE-03/X-01 `@getpaseo/plugin` 精确对齐 `0.22.4`、清单底线抬升 `>=0.22.4`、REQ-05/07/08 验收与测试绑定同步、普通邮箱生产漏斗回归；前次 152-A SDK 对齐 `0.22.3`）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -85,6 +85,8 @@
   1. 身份经 client.paseo.hosts.list().self 与桌面桥 desktop_daemon_status 双确认；mismatch 完全静默。
   2. daemon-not-ready 仅 debug/info 级并持续重确认；持续桥失败保留设置页并恢复后接管，设置页不重复注册。
   3. **测试时钟确定性（CCE-R47-01，派单 139，仅测试基础设施）**：`tests/host-scope.test.mjs` 的身份重确认用例不再依赖真实时钟固定等待——轮次调度与尝试超时（生产代码无注入点的两处真实 setTimeout）用 Node `mock.timers` 确定性推进（tick+flush）；「不应发生」断言先推进到可证明的足够晚虚拟时间点再判断，不因假时钟变成空断言。保留 G3-CCE-05 显式真实定时器用例原样，并新增 dispose 清理待触发轮次定时器的真实定时器追踪用例（`active` 标志会拦截已触发轮次，唯有直接追踪定时器才能观测清理契约）。生产代码零改动；变异验证（轮次上限常量、上报阈值 `===`→`>=`、dispose 移除 clearTimeout）三处均被对应用例捕获后还原。
+  4. **CCE-01 清理/中止边界（派单 207-D）**：`withTimeout` 接受可选 `AbortSignal`（既有三参调用兼容）；`confirmLocalIdentity` 接受可选 `signal`，在每轮开始、查询结算后、重试 `sleep` 返回后均检查取消/中止，`withTimeout` 在 signal 中止时同步 `clearTimeout` 并立即 reject（`settle` 吞掉后由 `isCancelled`/signal 判定返回 `query-failed`），注入 sleep 不响应中止时也通过中止竞速立即结束等待。`installClickExplorer` 卸载时 `disposeAbort.abort()` 同时覆盖身份查询、默认重试 sleep 与点击 RPC 的 `timed` 有界等待。验收：daemon-not-ready 重试 sleep 期间 dispose → 清理后 `desktop_daemon_status` / `hosts.list()` 调用计数不再增加、`runRound` 不等待 10 秒超时而立即结束、无活动定时器（含同步清理与推进 60 秒虚拟时间后仍为 0）；查询在途（两枚 10 秒 `withTimeout` 定时器挂起）时 dispose → 定时器立即清零、无重试/告警/诊断；直接中止 pending `confirmLocalIdentity` 在下一轮事件循环前以 `query-failed` 结算；注入 sleep 忽略 signal 时中止仍在同轮微任务内结算为 `query-failed` 且不发起下一轮。正常超时/重试/取消语义与既有 G3-CCE-05、CCE-R47-01 用例保持。
+  5. **CCE-02 远程 mismatch 撤销仅设置页（派单 207-D）**：持久 `desktop-bridge-failed` 达阈值后注册的仅设置页由独立 stop 跟踪；后续桥恢复返回本机桌面 id、而安装宿主 `getDaemonIdentity` 返回不同远程 id → 本轮解析为 `mismatch`，立即调用该 stop、设置页活动贡献归零并从 `stops` 移除（最终 dispose 不再二次调用）；该轮及之后不新增警告、诊断、监听或其他注册，保持完全静默。正常从持久桥失败恢复为 `match` 时仍自动接管，设置页只注册一次（既有 `a persistent desktop-bridge-failed keeps settings...` 用例保持通过）；从未注册仅设置页的普通远程 `mismatch` 仍零注册、零清理调用。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/host-scope.test.mjs` :: `remote installation loaded first cannot handle desktop-local links`
@@ -94,6 +96,11 @@
   - `tests/host-scope.test.mjs` :: `G3-CCE-05: desktopDiagnosticRpc bounds missingFields count and item length`
   - `tests/host-scope.test.mjs` :: `a persistent desktop-bridge-failed keeps settings, reports once with where-context, and still mounts on recovery`
   - `tests/host-scope.test.mjs` :: `CCE-R47-01: dispose clears a pending re-confirmation round timer`
+  - `tests/identity-lifecycle.test.mjs` :: `CCE-01: dispose during the daemon-not-ready retry sleep stops later lookups and leaves zero active timers`
+  - `tests/identity-lifecycle.test.mjs` :: `CCE-01: dispose aborts in-flight identity attempts at once and clears both bounded timers`
+  - `tests/identity-lifecycle.test.mjs` :: `CCE-01: aborting a pending identity lookup settles confirmLocalIdentity promptly with query-failed`
+  - `tests/identity-lifecycle.test.mjs` :: `CCE-01: abort ends a retry sleep promptly even when an injected sleep ignores the signal`
+  - `tests/identity-lifecycle.test.mjs` :: `CCE-02: a recovered remote mismatch revokes the settings-only registration made during a persistent bridge outage`
   - `tests/ui-e2e/verify-ui.mjs` :: `设置屏真实渲染于 PageLayout 滚动壳体：编辑/保存成功提示像素可见`
 
 ### REQ-06：多分屏下提示不失声
@@ -116,6 +123,7 @@
   2. `traceErrors` 的 resolve/open 两处 RPC 失败告警、`pathMappingsWatch` 的 read/push 失败告警、`desktopDiagnosticRpc` 的结构化诊断日志以及 toast bridge 无桥时的 `console.warn` 兜底全部经同一日志漏斗；诊断前缀 `[rpc] label fail`、`[path-mappings] ... fail`、`[ctrl-click-explorer]` 与失败原因/错误码保留。无桥 fallback 属日志，即使消息含本应可见的目标/映射路径，也整行脱敏并保持单行/800 上限。
   3. 界面出口（146-N 裁定）：`client/gesture.ts` Ctrl+点击不存在分支的提示无外部 `error.message`，其目标路径 `${resolved.path}`、`origin` 中的 `${linuxPath}` 与 `${resolved.path}`、固定标题/错误码原样显示，不整条过 `sanitizeUiError`；打开失败 catch 只对**外部原因** `sanitizeUiError(reason)`（共享 mode `all`、`redactEmails:true`，保留占位 `[路径已隐藏]`/`~`/`[邮箱已隐藏]`/`[REDACTED]`），随后拼接原样 `origin` 的映射前后路径与固定标题。`client/toast.tsx` 的已挂载 host `api.error(message)` 不再二次整体脱敏（否则会再次遮掉可见路径）；已核对 `show` 的全部生产调用者仅 `index.client.ts` 的 `showError: message => toast.show(message)`，其唯一生产调用者是 `gesture.ts` 的上述组装结果；任何未来直接传外部错误文本的调用者必须自行先脱敏。无桥 `console.warn` 仍整行经 `sanitizeUiLogLine`。`client/settings.tsx` 宿主 `saveError` 仍经 `sanitizeUiError`。保留 `标题\ndetail` 换行、固定中文文案与失败原因；设置页/映射的功能性路径值和本地固定校验文案不入脱敏；可执行确认框展示“将用系统默认程序打开可执行文件”的程序路径仍为显式功能例外。
   4. 端到端回归：D144 日志/外部原因用例按新契约更新（缺失文件提示显示原样目标路径；toast host API 原样转发组装文案；无桥日志整行脱敏；设置页 saveError 仍脱敏），新增 D146-CE-01 映射失败用例——真实 `showError` 输出同时包含换算前 Linux 路径与换算后 Windows 路径（打开失败分支与缺失 Ctrl+点击分支），而外部原因里的 `Program Files (x86)`/撇号路径/邮箱/`PGPASSWORD=…` 仍为占位符、零原文残留；真实无头浏览器用例同时验证可见目标、映射前后路径像素可见及外部原因零泄漏。
+  5. **生产脱敏漏斗普通邮箱回归（CCE-03/X-01，派单 207-D）**：已核验 `shared/ui-error.ts` 的 `sanitizeUiError`（`mode:"all", redactEmails:true`）与 `sanitizeUiLogLine`（`mode:"all", redactEmails:true, maxLength:800`）及薄委托 `server/log-sanitize.ts` 的 `sanitizeLogLine` 均走共享权威 `redactPrivateText`；新增用例从生产导出直接输入普通邮箱 `alice@example.com`、带 `+tag` 的 `bob.smith+tag@corp.example.org`（含 `: note` 后缀），断言三者输出均为 `[邮箱已隐藏]` 占位且保留 `git config user.email failed for` / `contact` / `plain` 等诊断上下文、无 `@` 与邮箱片段残留；同一外部原因同时含 `first.last@example.com` 与主目录绝对路径时，邮箱占位可读且路径仍被遮。既有 D144-CE-03/D146-CE-01 的真实 `showError` 邮箱断言保持通过。
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/log-sanitize.test.mjs` :: `sanitizeLogLine redacts Bearer`
@@ -125,6 +133,7 @@
   - `tests/redaction-regression.test.mjs` :: `D144-CE-02: Ctrl+click missing-file toast shows the clicked target path with spaces/apostrophe and keeps ENOENT`
   - `tests/redaction-regression.test.mjs` :: `D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and a PGPASSWORD value in the external reason but keeps the failure reason`
   - `tests/redaction-regression.test.mjs` :: `D146-CE-01: mapped-path failures show both the clicked Linux path and mapped Windows path, while external other paths/email/credentials stay hidden`
+  - `tests/redaction-regression.test.mjs` :: `207-D CCE-03: production sanitizeUiError and sanitizeUiLogLine redact ordinary email addresses`
   - `tests/ui-structure/toast-bridge.test.ts` :: `D144-CE-04: toast bridge keeps assembled UI paths for the host toast but redacts the whole no-bridge log line`
   - `tests/ui-structure/settings-structure.test.ts` :: `D144-CE-05: a host saveError with private paths and a prefixed credential is funneled, reason kept`
   - `tests/ui-e2e/verify-ui.mjs` :: `D146-N: 真实通知条保留目标与映射路径，仅外部原因中的其他路径/邮箱/凭据脱敏且像素可见`
@@ -132,11 +141,12 @@
 ### REQ-08：文档现时态 SDK 版本与代码一致
 - 状态：`active`
 - 来源：用户原始指令（2026-12-20 派单 51-D G4-02，依据 r1-audit-G4.md）。
-- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.22.3），历史 changelog 原文保留。
+- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.22.4），清单运行底线与 `paseo-plugin.json` 的 `requirements.paseo` 一致（`>=0.22.4`），历史 changelog 原文保留。
 - 验收场景与真实宿主契约：
-  1. OVERVIEW 首段与 INSTALL 的 SDK 叙述为 0.22.3；v0.5.0/v0.5.2 历史条目不改。
+  1. OVERVIEW 首段/身份确认段与 INSTALL 的 SDK 叙述为 `0.22.4`、Paseo 底线为 `>=0.22.4`，与 `package.json` devDependency 精确 pin `0.22.4`、`package-lock.json`（plugin/client/protocol/relay 均 `0.22.4`）、已安装 `node_modules/@getpaseo/*`（均 `0.22.4`）及 `paseo-plugin.json` 一致；v0.5.0/v0.5.2 等历史条目保留旧版本原文不改。
+  2. 当前宿主锚点以 Paseo `0.22.4` 表述（渲染层 `data-message-id`、行内路径/行号规则）；`0.20.3`/`0.21.x` 只作为历史来源或“自…起未变”的沿革说明保留，不再作为现时态宿主版本。
 - 验证级别：`manual-only`
-- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-23 派单 152-A 人工核对 OVERVIEW.md:33 / INSTALL.md:27 与 package.json devDependency 一致（0.22.3），清单底线保持 `>=0.22.2` 并与 OVERVIEW/INSTALL 现时态叙述一致，历史条目保留；check-docs 机器门禁同步 PASS）。
+- 自动化验证：无（文档一致性核对，无法由运行时单测覆盖；最近实测 2026-12-24 派单 207-D 人工核对 OVERVIEW.md / INSTALL.md 现时态 SDK 叙述为 `0.22.4`、底线 `>=0.22.4`，与 package.json `0.22.4`、package-lock 及已安装 `@getpaseo/plugin`/`client`/`protocol`/`relay` `0.22.4`、清单 `>=0.22.4` 一致，历史条目保留；check-docs 机器门禁同步 PASS，`sync-gates --check --repos ctrl-click-explorer` PASS）。
 - 无法自动化的具体原因：文档现时态叙述与历史条目的区分属语义核对，确定性脚本门禁（check-requirements）校验结构而非文档措辞。
 
 ## 非目标与显式取舍
@@ -147,6 +157,11 @@
 - 本次 51-D 仅推 dev，不发版、不改版本号、不动 main、不打 tag、不安装/重载插件或重启 Paseo。
 
 ## 需求变更记录
+
+- `2026-12-24`（派单 207-D，基线 dev `4a867a75` / v0.5.4，仅推 dev 不发版、不改版本号/不打 tag）：**CCE-01/CCE-02 生命周期收尾 + CCE-03/X-01 宿主基线 0.22.4 对齐（先红后绿）**——
+  - `CCE-01`：`client/gesture.ts` 的 `withTimeout` 增加可选 `AbortSignal`（三参兼容），中止时同步 `clearTimeout` 并立即 reject；`confirmLocalIdentity` 增加可选 `signal`，每轮开始、查询结算、重试 sleep 返回后都检查取消/中止，注入 sleep 不响应中止时由中止竞速立即结束；`installClickExplorer` 以 `disposeAbort` 统一中止身份查询、默认 sleep 与点击 RPC 的有界等待，清理后不再查询且无残留定时器。新增 `tests/identity-lifecycle.test.mjs`：旧代码 **0/5 通过（4 条 CCE-01 红）**——dispose 后 `desktopCalls:2, identityCalls:2, activeTimersMs:[10000,10000]`（期望均 1 且空）；在途查询 dispose 后 `timersRightAfterDispose:[10000,10000]`；直接中止 pending `confirmLocalIdentity` 得 `outcome:'still-pending'` 且残留两枚 10s 定时器；注入 sleep 忽略 signal 时继续到第 2 轮 `desktopCalls:2, sleepCalls:2, outcome:'still-pending'`。修后 5/5 全绿；既有 `tests/host-scope.test.mjs` + `tests/gesture.test.mjs` 73/73 通过。
+  - `CCE-02`：`settingsOnlyStop` 独立跟踪仅设置页 stop；`mismatch` 分支调用 `revokeSettingsOnly()`，调用清理、从 `stops` 移除并清标志，静默且只执行一次；正常 `match` 恢复仍复用已有设置页注册（既有用例保持通过）。同一新用例在旧代码红：持久桥失败后暂留设置页，桥恢复 + 远程安装 id 判 `mismatch` 后 `registrations:['settings:remote-host'], activeSettings:1`（期望含 `unsettings:remote-host`、`activeSettings:0`）；修后绿且推进 25 tick 与最终 dispose 后仍仅一次 `unsettings:remote-host`，无新增警告/诊断/监听。
+  - `CCE-03/X-01`：`@getpaseo/plugin` 精确 `0.22.3`→`0.22.4`，`npm install --no-audit --no-fund` 重生成 `package-lock.json`（plugin/client/protocol/relay 均 `0.22.4`）并更新 `node_modules`（实读均 `0.22.4`）；`paseo-plugin.json` `requirements.paseo` `>=0.22.2`→`>=0.22.4`；`sync-gates.mjs --apply --repos ctrl-click-explorer` 同步 `scripts/check-docs.mjs`、`scripts/check-host-compile.mjs` 母版注释（其余同步文件字节未变）；OVERVIEW/INSTALL/REQ-08 现时态叙述同步 `0.22.4`/`>=0.22.4`，历史条目保留；`client/gesture.ts`、`shared/local-path.ts`、测试替身与真实浏览器 DOM 替身注释、相关测试名/注释的当前宿主锚点更新为 `0.22.4`（历史验证记录保留）。核验 `shared/ui-error.ts` 两出口已 `redactEmails:true`，新增 `tests/redaction-regression.test.mjs` 生产漏斗普通邮箱回归（旧代码即绿，防回归）。证据日志见 `artifacts/self-check-204/fix-207d/ctrl-click-explorer/`（不入 Git）。
 
 - `2026-12-23`（派单 152-A 前置分批对齐，基线 dev `ca33130` / v0.5.3，仅推 dev 不发版）：`package.json` 的 `@getpaseo/plugin` 由精确 `0.22.2` 升 `0.22.3`，`package-lock.json` 同步；`paseo-plugin.json` 的 `requirements.paseo` 保持 `>=0.22.2`；OVERVIEW/INSTALL 现时态 SDK 叙述与 REQ-08 同步到 0.22.3，历史条目保留。未改业务代码/版本号/母版；本阶段只跑 typecheck/build:check(本机 0.22.3)/check-docs/check-requirements，完整套件待主控安排。
 
