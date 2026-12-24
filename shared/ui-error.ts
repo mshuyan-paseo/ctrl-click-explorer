@@ -20,8 +20,29 @@
  */
 import { redactPrivateText } from "./private-text-redaction.ts";
 
+/** 224-B CCE-02: external UI error reasons are strictly capped after redaction. */
+export const MAX_UI_ERROR_CHARS = 1000;
+/** 224-B CCE-02: the final assembled prompt/toast text is bounded too. */
+export const MAX_UI_MESSAGE_CHARS = 1000;
+const UI_TRUNCATION_MARKER = '…[truncated]';
+
+/** Display-only truncation for already-safe text (user-visible target paths are never re-redacted here). */
+export function boundUiText(text: string, maxLength: number = MAX_UI_MESSAGE_CHARS): string {
+  const value = String(text);
+  const limit = Number.isFinite(maxLength) && maxLength > 0 ? Math.floor(maxLength) : MAX_UI_MESSAGE_CHARS;
+  if (value.length <= limit) return value;
+  if (limit <= UI_TRUNCATION_MARKER.length) return value.slice(0, limit);
+  return value.slice(0, limit - UI_TRUNCATION_MARKER.length) + UI_TRUNCATION_MARKER;
+}
+
 export function sanitizeUiError(message: string): string {
-  return redactPrivateText(message, { mode: "all", redactEmails: true });
+  // Redaction always runs before the strict cap (the shared authority counts the marker inside it).
+  return redactPrivateText(message, {
+    mode: "all",
+    redactEmails: true,
+    maxLength: MAX_UI_ERROR_CHARS,
+    truncationMarker: UI_TRUNCATION_MARKER,
+  });
 }
 
 /**

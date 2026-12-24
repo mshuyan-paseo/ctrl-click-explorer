@@ -10,6 +10,10 @@ export const resolveLocalPath = defineRpc({
       path: z.string(),
       directory: z.string(),
       kind: z.enum(["directory", "file"]),
+      /** 224-B CCE-01: literal-or-real executable/macro judgement (authoritative for confirmation). */
+      executable: z.boolean().default(false),
+      /** Real long path from realpath.native when available; display only, never the opened path. */
+      realPath: z.string().nullable().default(null),
     }),
     z.object({
       exists: z.literal(false),

@@ -1,6 +1,7 @@
 // 派单 215-B（Z2-211-01/02/06）：CCE 的用户可见错误与日志漏斗只经 213-M 共享脱敏母版，
 // 句末句点邮箱整封遮为 [邮箱已隐藏] 且保留标点；普通 @2x 资源名与预发布版本不被误遮。
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { sanitizeUiError, sanitizeUiLogLine } from '../shared/ui-error.ts';
 import { sanitizeLogLine } from '../server/log-sanitize.ts';
@@ -133,4 +134,52 @@ test('220-M CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine handle q
   const readable = sanitizeLogLine('clip@2x.mov');
   assert.equal(readable, 'clip@2x.mov', '220-M asset multiplier with movie extension stays readable');
   assert.ok(!/[\[<]/.test(readable), '220-M readable asset contains no placeholder');
+});
+
+// 派单 224-M（475 条向量）：邮箱默认整封遮蔽收紧——混合文字 IDN、punycode、版本前缀域名与
+// 含数字的 com1 类末标签整封遮蔽；整域名成立的非邮箱预发布版本文字保持可读。
+test('224-M CCE: mixed-script IDN, punycode, version-prefixed domains and com1-like labels mask whole; non-email prerelease versions stay readable', () => {
+  const maskedCases = [
+    ['SMTP rejected alice@example.vermögensberater.', 'SMTP rejected [邮箱已隐藏].'],
+    ['contact alice@example.vermögensberatung-please now', 'contact [邮箱已隐藏]-please now'],
+    ['alice@example.xn--vermgensberater-ctb', '[邮箱已隐藏]'],
+    ['contact admin alice@release-1.3.0-rc.example.com for help', 'contact admin [邮箱已隐藏] for help'],
+    ['alice@example.com1', '[邮箱已隐藏]'],
+    ['alice@example.com1-please', '[邮箱已隐藏]-please'],
+    ['alice@example.com2024年', '[邮箱已隐藏]年'],
+    ['alice@sub.example.com1.cn', '[邮箱已隐藏]'],
+    ['pkg@1.2.3-rc.dev', '[邮箱已隐藏]'],
+  ];
+  for (const [input, expected] of maskedCases) {
+    for (const [name, fn] of EXITS_218B) {
+      const out = fn(input);
+      assert.equal(out, expected, `${name} 224-M exact output for ${input}`);
+      assert.equal(fn(out), out, `${name} 224-M idempotent for ${input}`);
+    }
+  }
+  for (const input of [
+    'deps pkg@1.2.3-alpha.beta and tool@v2.0.0-rc.canary',
+    'deps pkg@1.2.3-rc1.beta and tool@v2.0.0-alpha.rc2',
+    'deps pkg@1.2.3-rc and pkg@release-1.3.0-rc and pkg@1.2.3-alpha',
+    'Cannot resolve package left-pad@1.3.0-rc from registry',
+  ]) {
+    for (const [name, fn] of EXITS_218B) {
+      const out = fn(input);
+      assert.equal(out, input, `${name} 224-M keeps non-email prerelease text: ${input}`);
+      assert.ok(!out.includes('[邮箱已隐藏]'), `${name} 224-M must not mask non-email text: ${out}`);
+    }
+  }
+});
+
+test('224-M CCE: the synced shared vector fixture carries all 475 entries including the 224-M regressions', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/path-redaction-vectors.json', import.meta.url), 'utf8'));
+  assert.equal(fixture.vectors.length, 475);
+  for (const id of [
+    'd224-idn-mixed-vermoegensberater-period',
+    'd224-version-prefixed-release-example-com',
+    'd224-com1-hyphen-suffix-rollback',
+    'd224-nonemail-version-whole-prerelease-words',
+  ]) {
+    assert.ok(fixture.vectors.some((v) => v.id === id), `missing 224-M vector ${id}`);
+  }
 });

@@ -52,10 +52,15 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
   const ordered = [...changeLog.matchAll(/^- `\d{4}-\d{2}-\d{2}`（派单 (\d+-[A-Z])/gm)].map((match) => match[1]);
-  assert.equal(ordered[0], "220-A", "latest 220-A record is first under 需求变更记录");
-  assert.equal(ordered[1], "220-A", "the 220-A stage-1 and stage-2 records are both under 需求变更记录");
-  assert.equal(ordered[2], "218-B", "the repaired 218-B record is the next latest entry under 需求变更记录");
+  // 224-B stage 2 then stage 1 add their records on top; the 220-A/218-B ordering below is unchanged.
+  assert.equal(ordered[0], "224-B", "latest 224-B stage-2 record is first under 需求变更记录");
+  assert.equal(ordered[1], "224-B", "the 224-B stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[2], "220-A", "the 220-A stage-2 record follows under 需求变更记录");
+  assert.equal(ordered[3], "220-A", "the 220-A stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[4], "218-B", "the repaired 218-B record is the next latest entry under 需求变更记录");
   assert.ok(ordered.includes("215-B") && ordered.includes("207-D"), "historical 215-B/207-D change records stay after it");
+  assert.ok(changeLog.indexOf("派单 224-B 阶段二") < changeLog.indexOf("派单 224-B 阶段一"), "224-B stage-2 record is listed before stage-1");
+  assert.ok(changeLog.indexOf("派单 224-B 阶段一") < changeLog.indexOf("派单 220-A 阶段二"), "224-B records precede 220-A stage 2");
   assert.ok(changeLog.indexOf("派单 220-A 阶段二") < changeLog.indexOf("派单 220-A 阶段一"), "stage-2 220-A record is listed before stage-1");
   assert.ok(changeLog.indexOf("派单 220-A 阶段一") < changeLog.indexOf("派单 218-B"), "220-A records precede 218-B in the change log");
   assert.ok(changeLog.indexOf("派单 218-B") < changeLog.indexOf("派单 215-B"), "218-B record precedes the older 215-B record");
@@ -63,6 +68,7 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   // 3. "最后更新" summary is refreshed to the current state and keeps prior context.
   const lastUpdated = text.split(/\r?\n/).find((line) => line.startsWith("- 最后更新："));
   assert.ok(lastUpdated, "最后更新 line exists");
+  assert.match(lastUpdated, /派单 224-B/, "last-updated summary names the current 224-B repair");
   assert.match(lastUpdated, /派单 220-A/, "last-updated summary names the current 220-A repair");
   assert.match(lastUpdated, /218-B/, "last-updated summary retains the 218-B context");
   assert.match(lastUpdated, /0\.22\.4/, "last-updated summary keeps the current SDK baseline");

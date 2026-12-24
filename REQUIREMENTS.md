@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-24`（派单 220-A 阶段二：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 220-M 共享母版（SHA-256 `f165b1e5…`，444 条向量）；既有脱敏测试 `tests/fix-215b-email-redaction.test.mjs` 补 220-M 回归经 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 覆盖引号内含 @、域字面量、`alice@example.网站优化` 保留“优化”、`alice@example.mov` 整封、`clip@2x.mov` 原样，精确输出与幂等；旧 217-M 副本先红后同步转绿；阶段一 REQ-07/变更记录结构与字节修复保持绿；全套门禁通过并推 `origin dev`；SDK/清单基线保持 `0.22.4` / `>=0.22.4`，版本保持 `0.5.4`。前次 220-A 阶段一：CCE-218B-DOC-01 文档结构修复与 REQ-09；218-B：217-M 续同步）
+- 最后更新：`2026-12-24`（派单 224-B 阶段一+阶段二（阶段二仅推 `origin dev`，版本保持 `0.5.4`）：阶段二精准同步 224-M 定稿母版（SHA-256 `615c3d…`）与 475 条共享向量，三出口脱敏回归与 475 夹具完整性测试补充，全套门禁与全量测试通过；阶段一：CCE-01 服务端 `probeLocalPath`/`openLocalPathWithDeps` 用 `realpath.native` 取真实长名，字面或真实路径任一可执行即需确认，真实路径取不到且文件名含 `~数字` 近似 8.3 短名也需确认；实际返回与打开路径保持字面规范化路径；解析输出新增 `executable`/`realPath`，客户端据此弹确认并显示真实文件名，服务端每次独立重算。CCE-02 `sanitizeUiError` 先脱敏后截断上限 1000 带 `…[truncated]`，最终 toast/定位提示经 `boundUiText` 同样有界。脚本与真实浏览器回归先红后绿。前次 派单 220-A 阶段二：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 220-M 共享母版（SHA-256 `f165b1e5…`，444 条向量）；既有脱敏测试 `tests/fix-215b-email-redaction.test.mjs` 补 220-M 回归经 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 覆盖引号内含 @、域字面量、`alice@example.网站优化` 保留“优化”、`alice@example.mov` 整封、`clip@2x.mov` 原样，精确输出与幂等；旧 217-M 副本先红后同步转绿；阶段一 REQ-07/变更记录结构与字节修复保持绿；全套门禁通过并推 `origin dev`；SDK/清单基线保持 `0.22.4` / `>=0.22.4`，版本保持 `0.5.4`。前次 220-A 阶段一：CCE-218B-DOC-01 文档结构修复与 REQ-09；218-B：217-M 续同步）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -181,6 +181,29 @@
 - 自动化验证：
   - `tests/fix-215b-email-redaction.test.mjs` :: `220-M CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine handle quoted-@, domain-literal, Chinese suffix and .mov exactly`
 
+### REQ-11：派单 224-B 阶段一+阶段二 8.3 短名可执行真实判定、外部错误/最终提示有界与 224-M 母版同步
+- 状态：`active`
+- 来源：用户原始指令（2026-12-24 派单 224-B 阶段一/阶段二，依据 `artifacts/self-check-204/final-zero-224-z2.md` CCE-01/CCE-02、224-M 定稿母版与 `fix-224b` 红绿证据）。**未发版**：阶段二仅提交并推送 `origin dev`，不改 main/tag/版本号（保持 `0.5.4`），不安装或重载插件。
+- 原始需求：Windows NTFS 8.3 短文件名别名（如 `MACRO~1.DOC` 指向真实 `macro-enabled-document.docm`）不得绕过可执行/宏文档打开前确认；不改变返回与实际打开的路径（避免影响 subst、映射盘、符号链接），由服务端用 `realpath.native` 取真实长文件名并计算“字面路径或真实路径任一为可执行类型”的判断，真实路径取不到且文件名像 8.3 短名（含 `~数字`）时也必须确认；解析结果返回该判断与真实文件名，客户端据此弹确认并显示真实文件名，服务端打开时独立重算、不信客户端字段；UI 外部错误原因先经共享母版脱敏再截断，上限 1000 字并带 `…[truncated]` 截断标记，最终 toast/定位提示文案也有界。
+- 验收场景与真实宿主契约：
+  1. **CCE-01**：`server/local-path.ts` `probeLocalPath` 新增可选 `realpathNative` 注入（生产默认 Node `fs.realpath.native`），对文件计算 `executable = 字面可执行 || 真实路径可执行 || (真实路径不可得 && 文件名含 ~数字)`，返回 `executable` 与 `realPath`（去掉 `\\?\` 扩展前缀仅供显示/判定），`path` 仍为字面 `win32.normalize` 结果；`shared/resolve-path.ts` 输出契约新增 `executable`（默认 false）与 `realPath`（nullable 默认 null）保持旧响应可解析；`server/open-path.ts` 每次打开独立调用 `probeLocalPath` 并按 `resolved.executable || 字面判定` 验 `confirmed`，未确认抛“需要先在界面中确认”，确认后 `launch` 与返回仍使用字面 `resolved.path`；`client/gesture.ts` `ResolvedPath` 携带可选 `executable/realPath`，`executable = resolved.executable === true || isExecutablePath(resolved.path)`，确认框显示 `resolved.realPath ?? resolved.path`，打开仍传 `resolved.path` 与该判断；真实 NTFS 夹具由 PowerShell `Scripting.FileSystemObject.GetFile(...).ShortPath` 生成短名（本机生成 `MACRO-~1.DOC` 指向 `macro-enabled-document.docm`），`probeLocalPath` 返回字面短路径且 `executable:true`、`realPath` 长名，未确认 `openLocalPathWithDeps` 拒绝且零启动、确认后启动字面短路径；注入 `realpathNative` 失败时短名样式 `MACRO~1.DOC` 仍需确认而普通 `report.txt` 不需；字面 `.exe` 在真实路径非可执行时仍受保护。
+  2. **CCE-01 客户端交互**：解析返回 `{path:'C:\\work\\MACRO~1.DOC', executable:true, realPath:'C:\\work\\macro-enabled-document.docm'}` 时点击链接先弹确认并包含真实长文件名，取消零打开，确认后 `openPath` 收到字面短路径与 `confirmed:true`；真实无头浏览器夹具中断言确认框像素可见、取消零启动、确认打开字面短路径。
+  3. **CCE-02**：`shared/ui-error.ts` 导出 `MAX_UI_ERROR_CHARS=1000`、`MAX_UI_MESSAGE_CHARS=1000`、`boundUiText`；`sanitizeUiError` 调共享 `redactPrivateText({mode:'all',redactEmails:true,maxLength:1000,truncationMarker:'…[truncated]'})` 先脱敏后截断；55000 字中性外部原因输出 ≤1000 且保留前缀与尾部标记，跨 1000 边界邮箱先整封替换为 `[邮箱已隐藏]` 无 local/domain/@ 残片且幂等；`client/gesture.ts` 两处 `showError`（打开失败、Ctrl+定位缺失）最终拼接文案经 `boundUiText` 有界，`client/toast.tsx` 挂载宿主 `api.error` 前再过 `boundUiText`；`client/settings.tsx` 的 `saveError` 经同一 `sanitizeUiError` 故 saveHint ≤1000；真实浏览器断言超长外部原因通知条文字 ≤1000、保留固定标题与截断标记且像素可见。
+  4. **阶段二 224-M 精准同步**：仅经 `node scripts/sync-gates.mjs --apply --repos archived-session-cleanup,ctrl-click-explorer,paseo-mobile-file-open` 精准同步 224-M 定稿母版 `shared/private-text-redaction.ts`（SHA-256 `615c3d…`）与 475 条共享向量（`tests/fixtures/path-redaction-vectors.json`，SHA-256 `728c35…`，较 220-M 新增 31 条 `d224-*` 混合文字 IDN/punycode、版本前缀域名、com1 类末标签整封遮蔽与非邮箱预发布版本保留向量）；三出口 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 经同一母版自动获得收紧，生产代码与既有 220-M/218-B/215-B 断言零改动通过；新增 `fix-215b-email-redaction.test.mjs` 224-M 两条回归覆盖混合文字 `vermögensberater`/punycode、`release-1.3.0-rc.example.com`、`example.com1`/`com1-please`/`com1` 后中文、`pkg@1.2.3-rc.dev` 等整封遮蔽并保留句末标点/连字符后缀/中文尾词，同时验证 `pkg@1.2.3-alpha.beta`、`pkg@v2.0.0-rc.canary`、`pkg@1.2.3-rc1.beta`、`pkg@1.2.3-01.beta` 等整个域名成立的预发布版本与既有 `icon@2x.webp`/`left-pad@1.3.0-rc` 正常业务文本保持可读，未发现非预期误伤；夹具完整性断言 475 条与代表性 `d224-*` ID。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: real NTFS 8.3 short name of a macro-enabled document requires confirmation on both resolve and open`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: real path executable also triggers when the literal path is not executable, and the real filename is shown`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: cancelling the short-name confirmation never opens anything`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: when realpath.native cannot resolve the target, a short-name-like basename (contains ~digits) still requires confirmation`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-01 224-B: literal executable remains guarded even if the resolved real path is not executable`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-02 224-B: sanitizeUiError redacts first then truncates neutral external reasons to <= 1000 chars with a truncation marker`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-02 224-B: installClickExplorer final toast message stays bounded and keeps the fixed title + marker for a huge external reason`
+  - `tests/fix224b-cce.test.mjs` :: `CCE-02 224-B: the missing-target Ctrl+click prompt is bounded even for an extreme target path`
+  - `tests/ui-e2e/verify-ui.mjs` :: `224-B CCE-01/02：服务端真实路径判定驱动确认并显示真实文件名；超长外部原因 toast 有界且像素可见`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `224-M CCE: mixed-script IDN, punycode, version-prefixed domains and com1-like labels mask whole; non-email prerelease versions stay readable`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `224-M CCE: the synced shared vector fixture carries all 475 entries including the 224-M regressions`
+
 ## 非目标与显式取舍
 
 - 仅 Windows 桌面本机守护接管；浏览器/手机端/非 Windows 不启用（OVERVIEW 明示）。
@@ -190,6 +213,8 @@
 
 ## 需求变更记录
 
+- `2026-12-24`（派单 224-B 阶段二，基线 dev `50416b0` + 阶段一未提交改动 / v0.5.4，仅推 `origin dev`，不发版、不改版本号/main/tag）：经精准 `sync-gates.mjs --apply --repos archived-session-cleanup,ctrl-click-explorer,paseo-mobile-file-open` 同步 224-M 定稿母版 `shared/private-text-redaction.ts`（SHA-256 `615c3d…`）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `728c35…`，475 条，新增 31 条 `d224-*`）；生产代码零改动，既有 215-B/218-B/220-M 脱敏测试全绿；`tests/fix-215b-email-redaction.test.mjs` 追加 224-M 两条回归（三出口整封遮蔽混合文字 IDN/punycode/版本前缀/com1 类末标签、非邮箱预发布版本保持可读、475 夹具完整性）；同步更新本文件 REQ-11/变更记录、顶栏摘要与 `OVERVIEW.md` Unreleased；证据 `artifacts/self-check-204/fix-224b/ctrl-click-explorer/stage2-*.log`（不入 Git）。
+- `2026-12-24`（派单 224-B 阶段一，基线 dev `50416b0` / v0.5.4，仅改工作树，不提交/不推送/不发版/不改版本号）：**CCE-01（先红后绿）** `server/local-path.ts` 新增 `probeLocalPath` 的 `executable`/`realPath` 判定（`fs.realpath.native` + 字面 OR 真实 OR realpath 失败时 `~数字` 短名启发式），`resolve-path.ts` 输出契约扩展，`server/open-path.ts` 独立重算且实际启动/返回字面路径不变，`client/gesture.ts` 以服务端判断弹确认并显示真实长文件名（旧代码本机真实 NTFS 短名 `MACRO-~1.DOC`→`macro-enabled-document.docm` `executable` undefined、客户端零确认直接打开红）；新增 `tests/fix224b-cce.test.mjs` 5 条含真实 NTFS 短名与注入 realpath 失败，旧代码 5 红 → 修后全绿。**CCE-02（先红后绿）** `shared/ui-error.ts` `sanitizeUiError` 先脱敏后截断 1000 带 `…[truncated]`，`boundUiText` 用于 gesture 两处最终提示与 toast 宿主出口；旧代码 55000 字原样输出 55000/55012/2452 → 修后均 ≤1000 且标记/固定标题保留；`tests/ui-e2e/verify-ui.mjs` 新增真实浏览器 CCE-01/02 检查（16/16 全绿）。既有 CCE node 测试 173 pass/2 平台 skip。证据 `artifacts/self-check-204/fix-224b/ctrl-click-explorer/`（不入 Git）。
 - `2026-12-24`（派单 220-A 阶段二，基线 dev `398c733` / v0.5.4，仅推 `origin dev`、不发版、不改版本号）：经 `sync-gates --apply --repos ctrl-click-explorer` 同步 220-M 共享母版 `shared/private-text-redaction.ts`（SHA-256 `f165b1e5…`）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `a711ddcb…`，444 条）；`tests/fix-215b-email-redaction.test.mjs` 补 220-M 组经 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 精确断言引号内含 @、域字面量、中文后缀保留“优化”、`.mov` 整封与 `clip@2x.mov` 原样并幂等，旧 217-M 副本先红后同步转绿；阶段一 `tests/doc-structure.test.mjs` 同步 220-A 双阶段记录顺序并保持结构与 Markdown 字节 0 违规。历史 218-B/215-B 的 353 记录保留。新增 REQ-10 与绑定、`OVERVIEW.md` Unreleased 同步；证据 `artifacts/self-check-204/fix-220a/stage2/`（不入 Git）。
 
 

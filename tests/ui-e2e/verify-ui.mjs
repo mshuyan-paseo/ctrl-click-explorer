@@ -124,6 +124,65 @@ try {
     assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\setup.exe', confirmed: true });
   });
 
+  await test('224-B CCE-01/02：服务端真实路径判定驱动确认并显示真实文件名；超长外部原因 toast 有界且像素可见', async () => {
+    // CCE-01: resolve reports the server's literal-or-real judgement and the real long path;
+    // the client asks first (showing the real file name) while opening the literal path.
+    await page.evaluate(() => {
+      window.fixture.setResolve((path) => path === 'C:\\work\\setup.exe'
+        ? {
+            exists: true,
+            path: 'C:\\work\\MACRO~1.DOC',
+            directory: 'C:\\work',
+            kind: 'file',
+            executable: true,
+            realPath: 'C:\\work\\macro-enabled-document.docm',
+          }
+        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' });
+    });
+    const opensBefore = (await state()).opens.length;
+    await msgLink('C:/work/setup.exe:12').click();
+    await page.waitForSelector('[data-dialog-box]');
+    const box = await rectOf('[data-dialog-box]');
+    assert.ok(box && box.height > 0, `short-name confirmation dialog pixels: ${JSON.stringify(box)}`);
+    const confirmMessage = await page.locator('[data-dialog-message]').textContent();
+    assert.ok(confirmMessage.includes('macro-enabled-document.docm'), `real long file name is shown: ${confirmMessage}`);
+    await page.locator('[data-dialog-cancel]').click();
+    await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
+    assert.equal((await state()).opens.length, opensBefore, 'cancel never opens the short-name alias');
+    await msgLink('C:/work/setup.exe:12').click();
+    await page.waitForSelector('[data-dialog-box]');
+    await page.locator('[data-dialog-ok]').click();
+    await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
+    const opened = (await state()).opens.at(-1);
+    assert.deepEqual(opened, { path: 'C:\\work\\MACRO~1.DOC', confirmed: true }, 'confirmed opens the literal short path');
+
+    // CCE-02: a huge neutral external reason reaches the real mounted host toast bounded,
+    // keeping the fixed title and the truncation marker.
+    await page.evaluate(() => {
+      window.fixture.setResolve(null);
+      window.fixture.setOpen(async () => { throw new Error('diagnostic '.repeat(5000)); });
+      window.fixture.toasts = [];
+      window.fixture.toastEmitter.emit();
+    });
+    await msgLink('C:/work/报告 最终版.pdf').click();
+    await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.startsWith('无法用系统默认程序打开\n')));
+    const boundedToast = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((n) => n.textContent.includes('无法用系统默认程序打开'));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, height: r.height, width: r.width };
+    });
+    assert.ok(boundedToast && boundedToast.height > 0 && boundedToast.width > 0, `bounded error toast pixels: ${JSON.stringify(boundedToast)}`);
+    assert.ok(boundedToast.text.length <= 1000, `host toast stays bounded <=1000, got ${boundedToast.text.length}`);
+    assert.ok(boundedToast.text.includes('无法用系统默认程序打开\n'), 'fixed title preserved');
+    assert.ok(boundedToast.text.includes('…[truncated]'), 'truncation marker visible in the host toast');
+    await page.evaluate(() => {
+      window.fixture.setOpen(null);
+      window.fixture.toasts = [];
+      window.fixture.toastEmitter.emit();
+    });
+  });
+
   await test('真实右键点击不接管（零打开/零定位/无确认框）', async () => {
     const before = await state();
     await page.locator('article[data-message-id="m2"] a[href="C:/work/other.txt"]').click({ button: 'right' });

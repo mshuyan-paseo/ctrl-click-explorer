@@ -3,10 +3,19 @@ import { parseLinkTarget } from "../shared/local-path.ts";
 import { isExecutablePath } from "../shared/executable.ts";
 import type { DesktopDiagnostic } from "../shared/diagnostic.ts";
 import type { PathMapping } from "../shared/path-mapping.ts";
-import { sanitizeUiError } from "../shared/ui-error.ts";
+import { boundUiText, sanitizeUiError } from "../shared/ui-error.ts";
 
 export type ResolvedPath =
-  | { exists: true; path: string; directory: string; kind: "directory" | "file" }
+  | {
+      exists: true;
+      path: string;
+      directory: string;
+      kind: "directory" | "file";
+      /** 224-B CCE-01: server judgement from literal + realpath.native names. */
+      executable?: boolean;
+      /** Real long path for the confirmation text; the opened path stays `path`. */
+      realPath?: string | null;
+    }
   | { exists: false; path: string; code: string };
 type AskOptions = { kind?: "question" | "warning" | "error"; title?: string; okLabel?: string; cancelLabel?: string };
 export type DesktopBridge = {
@@ -421,7 +430,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
       // visible functional context on the local desktop surface (the same paths
       // are already on screen in the clicked link), so they stay raw; hiding them
       // made the mapping impossible to debug from the prompt.
-      showError(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`);
+      showError(boundUiText(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`));
       return;
     }
     if (event.ctrlKey) {
@@ -430,8 +439,12 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     }
     // The confirmation is not a backend RPC: a user may need more than the RPC
     // timeout to read it, and timing it out would discard a valid "yes".
-    const executable = isExecutablePath(resolved.path);
-    if (executable && !(await confirm(`将用系统默认程序打开可执行文件：\n${resolved.path}`))) return;
+    // 224-B CCE-01: use the server's literal-or-real judgement (with the literal fallback for
+    // older/mock hosts that omit the field), show the real long file name when known, and keep
+    // opening the literal `resolved.path` unchanged.
+    const executable = resolved.executable === true || isExecutablePath(resolved.path);
+    const displayPath = resolved.realPath ?? resolved.path;
+    if (executable && !(await confirm(`将用系统默认程序打开可执行文件：\n${displayPath}`))) return;
     if (!isLive(operation)) return;
     await timed(actions.openPath(resolved.path, executable));
   };
@@ -472,7 +485,7 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         // D146-N ruling: only the EXTERNAL error reason goes through the
         // sanitizer. The user's clicked Linux path and its mapped Windows path in
         // `origin` are visible functional context and must reach the toast raw.
-        showError(`无法用系统默认程序打开\n${sanitizeUiError(reason)}${origin}`);
+        showError(boundUiText(`无法用系统默认程序打开\n${sanitizeUiError(reason)}${origin}`));
       } finally { busy = false; inFlight = null; }
     })();
   };

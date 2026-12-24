@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useToast, type ToastApi } from "@getpaseo/plugin/client/ui";
-import { sanitizeUiLogLine } from "../shared/ui-error.ts";
+import { boundUiText, sanitizeUiLogLine } from "../shared/ui-error.ts";
 
 export type ToastBridge = {
   /** A component that renders nothing and captures the host toast API while mounted. */
@@ -47,7 +47,7 @@ export function createToastBridge(): ToastBridge {
       // wants to surface external error text must sanitize that text itself.
       // Oldest mounted tab first: stable while panes open and close.
       const [first] = entries;
-      if (first) first.api.error(message);
+      if (first) first.api.error(boundUiText(message));
       // No bridge: this is a LOG fallback, not the UI toast. Logs must stay free
       // of private paths/emails/credentials, so redact and bound the whole line.
       else console.warn(sanitizeUiLogLine(`[ctrl-click-explorer] ${String(message)}`));
