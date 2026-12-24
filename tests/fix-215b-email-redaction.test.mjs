@@ -59,3 +59,50 @@ test('215-B CCE: sanitizeUiError and sanitizeUiLogLine leak no plaintext or frag
     }
   }
 });
+
+// 派单 218-B：217-M 母版根治连字符后缀 / IDN / atext 特殊字符 / 带引号 local-part
+// 与 CJK TLD 尾词吞并；CCE 三个生产脱敏出口精确锁定边界与占位。
+const EMAIL_CASES_218B = [
+  ['SMTP rejected alice@example.com-please', 'SMTP rejected [邮箱已隐藏]-please'],
+  ['alice@example.中国', '[邮箱已隐藏]'],
+  ['alice&bob@example.com', '[邮箱已隐藏]'],
+  ['"alice ops"@example.com', '[邮箱已隐藏]'],
+  ['联系 alice@例子.公司失败', '联系 [邮箱已隐藏]失败'],
+];
+const EXITS_218B = [
+  ['sanitizeUiError', sanitizeUiError],
+  ['sanitizeUiLogLine', sanitizeUiLogLine],
+  ['sanitizeLogLine', sanitizeLogLine],
+];
+
+test('218-B CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine mask hyphen-suffix, IDN, ampersand and quoted-local emails exactly', () => {
+  for (const [input, expected] of EMAIL_CASES_218B) {
+    for (const [name, fn] of EXITS_218B) {
+      assert.equal(fn(input), expected, `${name} exact output for ${input}`);
+      assert.equal(fn(expected), expected, `${name} idempotent for ${input}`);
+    }
+  }
+  const cjkTail = sanitizeUiError('联系 alice@例子.公司失败');
+  assert.equal(cjkTail, '联系 [邮箱已隐藏]失败', 'CJK TLD boundary keeps the trailing prose word 失败');
+  assert.ok(cjkTail.endsWith('失败'), 'the failure reason after the address is never swallowed');
+  assert.ok(sanitizeUiLogLine('联系 alice@例子.公司失败').endsWith('失败'));
+  assert.ok(sanitizeLogLine('联系 alice@例子.公司失败').endsWith('失败'));
+});
+
+test('218-B CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine keep icon@2x.webp and left-pad@1.3.0-rc readable', () => {
+  const masks = ['[邮箱已隐藏]', '<REDACTED_EMAIL>', '[REDACTED]', '[redacted]'];
+  for (const input of [
+    'icon@2x.webp',
+    'Cannot decode icon@2x.webp',
+    'left-pad@1.3.0-rc',
+    'Cannot resolve package left-pad@1.3.0-rc from registry',
+  ]) {
+    for (const [name, fn] of EXITS_218B) {
+      const out = fn(input);
+      assert.equal(out, input, `${name} keeps ${input}`);
+      for (const mask of masks) {
+        assert.ok(!out.includes(mask), `${name} does not emit ${mask} for ${input}: ${out}`);
+      }
+    }
+  }
+});
