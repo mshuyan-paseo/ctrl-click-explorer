@@ -12,7 +12,8 @@ import { redactPrivateText } from '../shared/private-text-redaction.ts';
 const sha256 = (relative) => createHash('sha256').update(readFileSync(new URL(relative, import.meta.url))).digest('hex');
 
 test('229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte', () => {
-  assert.equal(sha256('../shared/private-text-redaction.ts'), '9d6bbd5908d114576a0000bad11bc152cc5340b36534bab1ad11eb31aa84fd12');
+  // Final 229-1 master (76101 bytes) includes the backOffCutInsidePlaceholder token-start hardening.
+  assert.equal(sha256('../shared/private-text-redaction.ts'), '70c3f6abe7fc12ebbf4ea32269afcc7ed1c73404fdad4809de2a7cce48f0ba8f');
   assert.equal(sha256('./fixtures/path-redaction-vectors.json'), 'dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d');
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/path-redaction-vectors.json', import.meta.url), 'utf8'));
   assert.equal(fixture.revision, '229-1');
@@ -42,6 +43,20 @@ test('229-1 CCE: redactEmails:false no longer disables e-mail masking; @ spans m
       }
     }
   }
+});
+
+test('229-1 final CCE: capped redaction drops the whole credential token when the cut lands on raw key syntax before its placeholder', () => {
+  const input = 'x PGPASSWORD=supersecret tail';
+  // Full redacted form is "x PGPASSWORD=[REDACTED] tail"; cuts inside the raw "PGPASSWORD=" prefix
+  // must back off to the token start instead of emitting partial key syntax such as "x PGPAS…".
+  for (const limit of [8, 9, 10, 11, 12, 13, 14]) {
+    const first = redactPrivateText(input, { maxLength: limit });
+    assert.equal(first, 'x …', `limit ${limit} backs off the whole raw-key token`);
+    assert.ok(!first.includes('PGPASS') && !first.includes('PGPASSWORD='), `limit ${limit} leaks no partial credential syntax: ${first}`);
+    assert.equal(redactPrivateText(first, { maxLength: limit }), first, `limit ${limit} stays idempotent`);
+  }
+  assert.equal(redactPrivateText(input, { maxLength: 15 }), 'x …', 'cut inside the rendered placeholder still backs off the whole token');
+  assert.equal(redactPrivateText(input, { maxLength: 100 }), 'x PGPASSWORD=[REDACTED] tail', 'uncapped content is fully redacted as usual');
 });
 
 test('229-1 CCE: only valid P2 package coordinates survive an @ span; real domains and pseudo-TLDs still mask whole', () => {

@@ -214,6 +214,7 @@ function MessageArea() {
         <p>报告链接：<a href="C:/work/报告 最终版.pdf">报告 最终版.pdf</a></p>
         <p>嵌套 Markdown：<strong><em><a href="file:///E:/workspace/demo/docs/api.md:1">api.md</a></em></strong></p>
         <p>可执行夹具：<a href="C:/work/setup.exe:12">setup.exe</a></p>
+        <p>R83 边界夹具：<a href="C:/work/slides.pps">slides.pps</a> <a href="C:/work/K.exe">K.exe</a></p>
         <p>Linux 路径：<a href="/e/work/a.md">/e/work/a.md</a></p>
         <p>缺失文件：<a href="C:/work/missing.pdf">missing.pdf</a></p>
         <p>慢速文件：<a href="C:/work/slow.pdf">slow.pdf</a></p>

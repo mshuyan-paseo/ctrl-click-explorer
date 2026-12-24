@@ -15,6 +15,7 @@ import * as localPathModule from '../server/local-path.ts';
 import { openLocalPathWithDeps } from '../server/open-path.ts';
 import { openLocalPath } from '../shared/open-path.ts';
 import { resolveLocalPath } from '../shared/resolve-path.ts';
+import { formatTargetLines, sameWindowsTargetPath } from '../shared/target-display.ts';
 
 const WINDOWS_ONLY = process.platform !== 'win32' && '仅 Windows：本地路径解析与确认协议仅在 Windows 启用';
 const TITLE = '将用系统默认程序打开此文件：';
@@ -47,6 +48,39 @@ function launcher() {
 
 const failingRealpath = async () => { throw Object.assign(new Error('realpath denied'), { code: 'EACCES' }); };
 
+test('目标比较：只折叠 ASCII A-Z，K/k 与 Å/å 不等并展示实际文件；分隔符、点段与扩展前缀仍等价', () => {
+  // Unicode compatibility characters are distinct NTFS names; full-string toLowerCase() would fold them.
+  assert.equal(sameWindowsTargetPath('C:\\work\\k.exe', 'C:\\work\\K.exe'), false, 'Kelvin sign U+212A must not equal ASCII k');
+  assert.equal(sameWindowsTargetPath('C:\\work\\K.exe', 'C:\\work\\K.exe'), false, 'ASCII K folds to k only, never to Kelvin sign');
+  assert.equal(sameWindowsTargetPath('C:\\work\\å.txt', 'C:\\work\\Å.txt'), false, 'Angstrom sign U+212B must not equal å');
+  assert.equal(sameWindowsTargetPath('C:\\work\\å.txt', 'C:\\work\\Å.txt'), false, 'non-ASCII case is not folded: only ASCII A-Z is');
+  assert.equal(sameWindowsTargetPath('C:\\work\\K.exe', 'C:\\work\\K.EXE'), true, 'ASCII extension casing still folds on both sides');
+  assert.equal(sameWindowsTargetPath('C:\\work\\å.txt', 'C:\\work\\å.TXT'), true, 'ASCII extension casing folds while non-ASCII stem stays exact');
+  assert.equal(formatTargetLines('C:\\work\\K.exe', 'C:\\work\\k.exe'), 'C:\\work\\K.exe\n（实际文件：C:\\work\\k.exe）', 'Kelvin literal→ASCII real must disclose the actual file');
+  assert.equal(formatTargetLines('C:\\work\\å.txt', 'C:\\work\\Å.txt'), 'C:\\work\\å.txt\n（实际文件：C:\\work\\Å.txt）', 'å→Angstrom real must disclose the actual file');
+  assert.equal(formatTargetLines('C:\\work\\k.exe', 'C:\\work\\K.exe'), 'C:\\work\\k.exe', 'ASCII-only case differences stay the same display target');
+
+  assert.equal(sameWindowsTargetPath('C:\\work\\SETUP.EXE', 'c:/work/setup.exe'), true);
+  assert.equal(sameWindowsTargetPath('\\\\?\\C:\\work\\setup.exe', 'C:\\work\\setup.exe'), true);
+  assert.equal(sameWindowsTargetPath('C:\\work\\sub\\..\\setup.exe', 'C:\\work\\setup.exe'), true, 'internal .. traversal is equivalent');
+  assert.equal(sameWindowsTargetPath('C:/work/sub/.././setup.exe/', 'C:\\work\\SETUP.EXE'), true);
+  assert.equal(sameWindowsTargetPath('C:\\work\\sub\\..\\..\\work\\setup.exe', 'C:\\work\\setup.exe'), true);
+  assert.equal(sameWindowsTargetPath('C:\\work\\sub\\..\\setup.exe', 'C:\\other\\setup.exe'), false);
+  assert.equal(sameWindowsTargetPath('C:\\work\\sub\\..\\..\\setup.exe', 'C:\\work\\setup.exe'), false, '.. traversal must not match another directory');
+  assert.equal(sameWindowsTargetPath('C:\\work\\..\\work\\other.exe', 'C:\\work\\setup.exe'), false);
+  assert.equal(sameWindowsTargetPath('C:\\work\\setup.exe ', 'C:\\work\\setup.exe'), false, 'trailing space is not silently accepted');
+  assert.equal(sameWindowsTargetPath('C:\\work\\setup.exe.', 'C:\\work\\setup.exe'), false, 'trailing dot is not silently accepted');
+
+  assert.equal(sameWindowsTargetPath('\\\\server\\share\\dir\\file.exe', '\\\\SERVER\\Share\\DIR\\FILE.EXE'), true, 'UNC server/share ASCII casing folds');
+  assert.equal(sameWindowsTargetPath('\\\\server\\share\\a\\..\\file.exe', '\\\\server\\share\\file.exe'), true);
+  assert.equal(sameWindowsTargetPath('\\\\server\\share\\file.exe', '\\\\?\\UNC\\server\\share\\file.exe'), true, 'extended uppercase UNC is equivalent');
+  assert.equal(sameWindowsTargetPath('\\\\server\\share\\file.exe', '\\\\?\\unc\\server\\share\\file.exe'), true, 'extended lowercase unc prefix is equivalent');
+  assert.equal(sameWindowsTargetPath('\\\\?\\unc\\SERVER\\Share\\FILE.EXE', '\\\\server\\share\\file.exe'), true);
+  assert.equal(sameWindowsTargetPath('\\\\server\\share\\file.exe', '\\\\other\\share\\file.exe'), false, 'different UNC servers differ');
+  assert.equal(sameWindowsTargetPath('\\\\server\\share\\file.exe', '\\\\server\\other\\file.exe'), false, 'different UNC shares differ');
+  assert.equal(sameWindowsTargetPath('\\\\server\\share\\file.exe', 'C:\\server\\share\\file.exe'), false, 'UNC and drive paths differ');
+});
+
 // ---------------------------------------------------------------------------
 // 唯一分类函数与直开策略
 // ---------------------------------------------------------------------------
@@ -77,6 +111,24 @@ test('唯一分类函数：Visio 宏绘图、Access、shell 脚本与未知类�
     const path = `C:\\work\\sample${ext}`;
     assert.equal(DIRECT_TYPES.has(ext), false, `${ext} 不在直开表`);
     assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'confirm', reason: 'not-known-inert' }, ext);
+  }
+});
+
+test('唯一分类函数：.pps 是旧式二进制放映，不在直开或旧式豁免表，一律确认；.ppsx 仍直开', async () => {
+  const { classifyTarget, DIRECT_TYPES, LEGACY_OFFICE_EXEMPT } = await loadPolicy();
+  for (const spelling of ['.pps', '.PPS', '.PpS']) {
+    assert.equal(DIRECT_TYPES.has(spelling.toLowerCase()), false, `${spelling} must not be in DIRECT_TYPES`);
+    assert.equal(LEGACY_OFFICE_EXEMPT.has(spelling.toLowerCase()), false, `${spelling} is not one of the eight approved legacy exemptions`);
+    for (const [literal, canonical] of [[`.PPS`, `.pps`], [`.pps`, `.pps`], [`.pps`, `.PpS`]]) {
+      assert.deepEqual(classifyTarget({ kind: 'file', openPath: `C:\\docs\\slide${literal}`, realPath: `C:\\docs\\slide${canonical}` }), { decision: 'confirm', reason: 'not-known-inert' }, `${literal}/${canonical}`);
+    }
+  }
+  assert.equal(DIRECT_TYPES.has('.pps'), false);
+  assert.equal(LEGACY_OFFICE_EXEMPT.has('.pps'), false);
+  assert.equal(DIRECT_TYPES.has('.ppsx'), true, 'OOXML macro-free slideshow .ppsx stays known-safe direct');
+  for (const ext of ['.pptx', '.ppsx']) {
+    const path = `C:\\docs\\sample${ext}`;
+    assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'direct', reason: 'known-inert' }, ext);
   }
 });
 
@@ -225,12 +277,24 @@ test('捕获：realpath EACCES 时单次失败降级 canonical-unresolved，不�
   });
 });
 
-test('捕获：尾分隔符、ADS 与尾随点空格仍由既有校验拒绝', { skip: WINDOWS_ONLY }, async () => {
+test('捕获：文件尾分隔符清理为无装饰字面路径；ADS（含真实 named stream）、尾随点与尾随空格仍被拒绝', { skip: WINDOWS_ONLY }, async () => {
   await withTempDir(async (dir) => {
     const file = join(dir, 'setup.exe');
     writeFileSync(file, 'synthetic');
     await assert.rejects(capture(`${file}::$DATA`), /冒号/);
+    await assert.rejects(capture(`${file}:r6stream`), /冒号/);
+    await assert.rejects(capture(`${file}::`), /冒号/);
     await assert.rejects(capture(`${file}.`), /点号或空格/);
+    await assert.rejects(capture(`${file} `), /点号或空格/);
+    await assert.rejects(capture(join(dir, 'trailing-dot-dir.', 'setup.exe')), /点号或空格/);
+    for (const decorated of [`${file}\\`, `${file}\\\\`, `${file}/`, `${file}///`]) {
+      const clean = await capture(decorated);
+      assert.equal(clean.exists, true, decorated);
+      assert.equal(clean.path, win32.normalize(file), `尾分隔符清理为同一字面路径：${decorated}`);
+      assert.equal(clean.kind, 'file');
+      assert.equal(clean.decision, 'confirm');
+      assert.equal(clean.reason, 'not-known-inert');
+    }
     const missing = await capture(join(dir, 'missing.txt'));
     assert.equal(missing.exists, false);
     assert.equal(missing.code, 'ENOENT');
@@ -311,6 +375,43 @@ test('打开：确认后符号链接改指另一文件则拒绝零启动；改�
   });
 });
 
+test('打开：确认后符号链接改指到仅在 Unicode 折叠下相同的 k/K 或 å/Å 目标仍拒绝零启动', { skip: WINDOWS_ONLY }, async (t) => {
+  await withTempDir(async (dir) => {
+    const scenarios = [
+      { confirmedName: 'k.exe', impostorName: 'K.exe' },
+      { confirmedName: 'å.txt', impostorName: 'Å.txt' },
+    ];
+    for (const [index, { confirmedName, impostorName }] of scenarios.entries()) {
+      const confirmedPath = join(dir, confirmedName);
+      const impostorPath = join(dir, impostorName);
+      const link = join(dir, `report-${index}.exe`);
+      writeFileSync(confirmedPath, 'confirmed synthetic content');
+      writeFileSync(impostorPath, 'different synthetic content at a distinct NTFS name');
+      try { symlinkSync(confirmedPath, link, 'file'); } catch (error) {
+        if (error?.code === 'EPERM' || error?.code === 'EACCES') { t.skip(`file symlink creation unavailable: ${error.code}`); return; }
+        throw error;
+      }
+      const snap = await capture(link);
+      assert.equal(snap.decision, 'confirm');
+      assert.ok(snap.realPath);
+      assert.equal(basename(snap.realPath), confirmedName, 'fixture confirmed target keeps its exact NTFS spelling');
+      const confirmedTarget = snap.realPath;
+      // Retarget the same confirmed link to a name that differs only by a Unicode compatibility character.
+      rmSync(link);
+      symlinkSync(impostorPath, link, 'file');
+      const { launched, launch } = launcher();
+      await assert.rejects(openLocalPathWithDeps({ path: link, confirmedTarget }, { launch }), new RegExp(CHANGED), `confirmed ${confirmedName} must not authorize ${impostorName}`);
+      assert.deepEqual(launched, [], `${impostorName} never launches under the old confirmation witness`);
+      const fresh = await capture(link);
+      assert.ok(fresh.realPath);
+      assert.equal(basename(fresh.realPath), impostorName);
+      assert.equal(sameWindowsTargetPath(confirmedTarget, fresh.realPath), false);
+      await openLocalPathWithDeps({ path: link, confirmedTarget: fresh.realPath }, { launch });
+      assert.deepEqual(launched, [{ path: snap.path, kind: 'file' }], 'only a fresh confirmation of the new target opens the literal link');
+    }
+  });
+});
+
 test('打开：confirmedTarget 的大小写、分隔符、尾分隔符或扩展前缀不同但 Windows 等价时可打开；不同目标拒绝', { skip: WINDOWS_ONLY }, async () => {
   await withTempDir(async (dir) => {
     const exe = join(dir, 'setup.exe');
@@ -325,6 +426,9 @@ test('打开：confirmedTarget 的大小写、分隔符、尾分隔符或扩展�
       `${actual.replace(/\\/g, '/')}/`,
       `\\\\?\\${actual}`,
       `${win32.dirname(actual)}\\.\\${basename(actual)}`,
+      `${win32.dirname(actual)}\\sub\\..\\${basename(actual)}`,
+      `${win32.dirname(actual)}\\sub\\nested\\..\\..\\${basename(actual)}`,
+      `${win32.dirname(actual)}\\sub\\..\\..\\${basename(win32.dirname(actual))}\\${basename(actual)}`,
     ];
     for (const confirmedTarget of variants) {
       const { launched, launch } = launcher();
@@ -386,8 +490,28 @@ test('打开：fresh 判定为直开（含原本确认类型换成目录/白名�
     const { launched, launch } = launcher();
     assert.deepEqual(await openLocalPathWithDeps({ path: dirNamedExe }, { launch }), { path: win32.normalize(dirNamedExe), kind: 'directory' });
     assert.deepEqual(launched, [{ path: win32.normalize(dirNamedExe), kind: 'directory' }]);
+
+    // A literal .txt that used to resolve to a non-whitelisted payload is confirm; once the same
+    // link resolves to a .txt target, both names are whitelisted and fresh open is direct with no witness.
+    const notes = join(dir, 'notes.txt');
+    const payload = join(dir, 'payload.exe');
+    const chameleon = join(dir, 'report.txt');
+    writeFileSync(notes, 'innocent notes');
+    writeFileSync(payload, 'synthetic payload, never launched');
+    symlinkSync(payload, chameleon, 'file');
+    const originallyConfirm = await capture(chameleon);
+    assert.equal(originallyConfirm.decision, 'confirm');
+    assert.equal(originallyConfirm.reason, 'not-known-inert');
+    assert.ok(originallyConfirm.realPath && basename(originallyConfirm.realPath) === 'payload.exe');
+    rmSync(chameleon);
+    symlinkSync(notes, chameleon, 'file');
+    const nowDirect = await capture(chameleon);
+    assert.equal(nowDirect.decision, 'direct');
+    assert.equal(nowDirect.reason, 'known-inert');
+    assert.deepEqual(await openLocalPathWithDeps({ path: chameleon }, { launch }), { path: win32.normalize(chameleon), kind: 'file' }, 'fresh whitelisted target opens without confirmedTarget');
+    assert.deepEqual(launched.at(-1), { path: win32.normalize(chameleon), kind: 'file' });
     await assert.rejects(openLocalPathWithDeps({ path: join(dir, 'no-such-file.txt') }, { launch }), /目录或文件不存在，或无法访问/);
-    assert.equal(launched.length, 1);
+    assert.equal(launched.length, 2);
   });
 });
 

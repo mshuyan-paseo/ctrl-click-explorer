@@ -124,6 +124,47 @@ try {
     assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\setup.exe', confirmedTarget: 'C:\\work\\setup.exe' });
   });
 
+  await test('R83 真实浏览器：.pps 确认框像素可见且取消零启动、接受只回传见证；字面 K.exe 指向 k.exe 时同时展示实际文件', async () => {
+    await page.evaluate(() => {
+      window.fixture.setResolve((path) => {
+        if (path === 'C:\\work\\slides.pps') {
+          return { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'confirm', reason: 'not-known-inert' };
+        }
+        if (path === 'C:\\work\\K.exe') {
+          return { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: 'C:\\work\\k.exe', decision: 'confirm', reason: 'not-known-inert' };
+        }
+        return { exists: true, path, directory: 'C:\\work', kind: 'file', realPath: path, decision: 'direct', reason: 'known-inert' };
+      });
+    });
+    const opensBefore = (await state()).opens.length;
+    await msgLink('C:/work/slides.pps').click();
+    await page.waitForSelector('[data-dialog-box]');
+    const ppsBox = await rectOf('[data-dialog-box]');
+    assert.ok(ppsBox && ppsBox.width > 0 && ppsBox.height > 0, `.pps confirmation dialog must have real pixels: ${JSON.stringify(ppsBox)}`);
+    assert.equal(await page.locator('[data-dialog-message]').textContent(), '将用系统默认程序打开此文件：\nC:\\work\\slides.pps\n该类型可能会执行代码');
+    await page.locator('[data-dialog-cancel]').click();
+    await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
+    await page.waitForTimeout(150);
+    assert.equal((await state()).opens.length, opensBefore, 'cancelling legacy binary .pps never sends an open RPC');
+    await msgLink('C:/work/slides.pps').click();
+    await page.waitForSelector('[data-dialog-box]');
+    await page.locator('[data-dialog-ok]').click();
+    await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
+    assert.deepEqual((await state()).opens.at(-1), { path: 'C:\\work\\slides.pps', confirmedTarget: 'C:\\work\\slides.pps' }, '.pps opens only after consent with its displayed literal target as witness');
+
+    const opensAfterPps = (await state()).opens.length;
+    await msgLink('C:/work/K.exe').click();
+    await page.waitForSelector('[data-dialog-box]');
+    const kelvinBox = await rectOf('[data-dialog-box]');
+    assert.ok(kelvinBox && kelvinBox.width > 0 && kelvinBox.height > 0, `Kelvin-lookalike confirmation dialog must have real pixels: ${JSON.stringify(kelvinBox)}`);
+    assert.equal(await page.locator('[data-dialog-message]').textContent(), '将用系统默认程序打开此文件：\nC:\\work\\K.exe\n（实际文件：C:\\work\\k.exe）\n该类型可能会执行代码', 'ASCII-only folding must not hide the ASCII real file behind a Kelvin-sign literal');
+    await page.locator('[data-dialog-cancel]').click();
+    await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
+    await page.waitForTimeout(150);
+    assert.equal((await state()).opens.length, opensAfterPps, 'cancelling the Kelvin-lookalike confirmation never opens the ASCII real file or hides it');
+    await page.evaluate(() => window.fixture.setResolve(null));
+  });
+
   await test('224-B CCE-01/02：服务端真实路径判定驱动确认并显示真实文件名；超长外部原因 toast 有界且像素可见', async () => {
     // CCE-01: resolve reports the server's literal-or-real judgement and the real long path;
     // the client asks first (showing the real file name) while opening the literal path.

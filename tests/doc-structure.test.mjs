@@ -52,8 +52,12 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
   assert.ok(
-    changeLog.slice(firstRecord).startsWith("- `2026-12-24`（同步 229-1 共享脱敏母版"),
-    "the newest record is the plain-Chinese 229-1 redaction-master sync entry",
+    changeLog.slice(firstRecord).startsWith("- `2026-12-24`（审查 234-R83 修复"),
+    "the newest record is the plain-Chinese R83 review-fix entry",
+  );
+  assert.ok(
+    changeLog.indexOf("审查 234-R83 修复") < changeLog.indexOf("同步 229-1 共享脱敏母版"),
+    "the R83 review-fix record is listed before the prior 229-1 sync record",
   );
   assert.ok(
     changeLog.indexOf("同步 229-1 共享脱敏母版") < changeLog.indexOf("可执行文件确认重设计"),
@@ -64,7 +68,7 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
     "the redesign and its 229-1 sync are listed before the retained 228-B history",
   );
   const ordered = [...changeLog.matchAll(/^- `\d{4}-\d{2}-\d{2}`（派单 (\d+-[A-Z])/gm)].map((match) => match[1]);
-  // 228-B stage 2 then stage 1 are the newest records on top; the 224-B/220-A/218-B ordering below is unchanged.
+  // This filtered list names only historical dispatch-labelled entries; plain-Chinese records above are checked separately.
   assert.equal(ordered[0], "228-B", "latest 228-B stage-2 record is first under 需求变更记录");
   assert.equal(ordered[1], "228-B", "the 228-B stage-1 record follows stage 2 under 需求变更记录");
   assert.equal(ordered[2], "224-B", "the 224-B stage-2 record follows 228-B under 需求变更记录");
@@ -86,6 +90,9 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   assert.ok(lastUpdated, "最后更新 line exists");
   assert.match(lastUpdated, /可执行文件确认重设计/, "last-updated summary names the current executable-confirmation redesign");
   assert.match(lastUpdated, /229-1/, "last-updated summary names the synced 229-1 redaction master");
+  assert.match(lastUpdated, /审查 234-R83 修复/, "last-updated summary names the current review-fix round");
+  assert.match(lastUpdated, /70c3f6ab/, "last-updated summary records the final 229-1 redaction master hash");
+  assert.match(lastUpdated, /\.pps/, "last-updated summary records legacy .pps confirmation");
   assert.match(lastUpdated, /560 条/, "last-updated summary records the 560-entry shared vector fixture");
   assert.match(lastUpdated, /confirmedTarget/, "last-updated summary names the stateless confirmed target contract");
   assert.match(lastUpdated, /0\.5\.4/, "last-updated summary keeps the current plugin version");

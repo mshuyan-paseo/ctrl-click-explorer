@@ -15,7 +15,9 @@ import { installClickExplorer } from '../client/gesture.ts';
 import { captureTarget } from '../server/local-path.ts';
 import { openLocalPathWithDeps } from '../server/open-path.ts';
 import { classifyTarget, DIRECT_TYPES } from '../server/target-policy.ts';
+import { OPEN_NEEDS_CONFIRM } from '../shared/target-display.ts';
 import { MAX_UI_ERROR_CHARS, MAX_UI_MESSAGE_CHARS, sanitizeUiError } from '../shared/ui-error.ts';
+import { overviewPolicySection } from './target-policy-doc-section.mjs';
 
 const WINDOWS_ONLY = process.platform !== 'win32' && '仅 Windows：本地路径解析与确认协议仅在 Windows 启用';
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +32,7 @@ function shortPathOf(realLongPath) {
 }
 
 async function withTempDir(run) {
-  const dir = mkdtempSync(join(tmpdir(), 'paseo-cce-228b-'));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'paseo-cce-228b-')));
   try { return await run(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -93,7 +95,7 @@ function clickHarness(options = {}) {
 // CCE-F1: macro-enabled Office formats confirm under the known-safe direct policy
 // ---------------------------------------------------------------------------
 
-test('CCE-F1: .ppsm and the full macro-enabled Office matrix require confirmation; none are in the direct table', () => {
+test('CCE-F1: .ppsm, legacy binary .pps and the full macro-enabled Office matrix require confirmation; none are in the direct table', () => {
   const macroFormats = ['.docm', '.dotm', '.xlsm', '.xltm', '.xlam', '.pptm', '.potm', '.ppam', '.sldm', '.ppsm', '.xlsb'];
   for (const ext of macroFormats) {
     assert.equal(DIRECT_TYPES.has(ext), false, `${ext} must not be direct`);
@@ -101,7 +103,15 @@ test('CCE-F1: .ppsm and the full macro-enabled Office matrix require confirmatio
     assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'confirm', reason: 'not-known-inert' }, ext);
     assert.deepEqual(classifyTarget({ kind: 'file', openPath: path.toUpperCase(), realPath: path.toUpperCase() }), { decision: 'confirm', reason: 'not-known-inert' }, `${ext} upper`);
   }
-  for (const ext of ['.docx', '.xlsx', '.pptx', '.pps', '.ppsx']) {
+  for (const ext of ['.pps']) {
+    for (const spelling of [ext, ext.toUpperCase()]) {
+      const path = `C:\\docs\\sample${spelling}`;
+      assert.equal(DIRECT_TYPES.has(ext), false, '.pps is legacy binary PowerPoint 97-2003 slideshow (may carry VBA), not known-safe OOXML');
+      assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'confirm', reason: 'not-known-inert' }, `${spelling} must confirm`);
+      assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: `C:\\docs\\sample${ext}` }), { decision: 'confirm', reason: 'not-known-inert' }, `${spelling} literal with canonical .pps must confirm`);
+    }
+  }
+  for (const ext of ['.docx', '.xlsx', '.pptx', '.ppsx']) {
     const path = `C:\\docs\\sample${ext}`;
     assert.deepEqual(classifyTarget({ kind: 'file', openPath: path, realPath: path }), { decision: 'direct', reason: 'known-inert' }, ext);
   }
@@ -119,12 +129,13 @@ test('CCE-F1: .ppsm and the full macro-enabled Office matrix require confirmatio
 test('CCE-F1 docs: OVERVIEW and REQUIREMENTS describe macro formats, direct types, The legacy exemption and Visio/Access confirmation', () => {
   const overview = readFileSync(join(repoRoot, 'OVERVIEW.md'), 'utf8');
   const requirements = readFileSync(join(repoRoot, 'REQUIREMENTS.md'), 'utf8');
-  const lines = overview.split(/\r?\n/);
-  const start = lines.findIndex((line) => line.includes('需要确认'));
-  assert.ok(start >= 0, 'OVERVIEW must describe confirmation policy');
-  const section = lines.slice(start, Math.min(lines.length, start + 60)).join('\n');
+  const section = overviewPolicySection(overview);
   assert.ok(section.includes('已知安全类型直开') || section.includes('已知安全'), 'OVERVIEW must explain the known-safe direct policy');
   assert.ok(section.includes('`.ppsm`'), 'OVERVIEW must mention .ppsm as macro-enabled and confirmed');
+  assert.ok(section.includes('`.pps`'), 'OVERVIEW must name legacy binary .pps');
+  assert.ok(!section.includes('## Unreleased'), 'policy section must exclude changelog history');
+  const confirmBlock = section.slice(section.indexOf('以下情况一律先确认'));
+  assert.ok(confirmBlock.includes('`.pps`') && /\.pps.*(?:二进制|旧式)/.test(confirmBlock), '.pps belongs to the confirmation paragraph as legacy binary');
   for (const doc of [overview, requirements]) {
     for (const marker of ['.ppsm', '.vsdm', '.vssm', '.vstm', '.accdb', '.accde']) {
       assert.ok(doc.includes(marker), `docs must name ${marker}`);
@@ -253,7 +264,12 @@ async function checkF2RealShortAlias(item) {
 
     const launched = [];
     const deps = { launch: async (path, kind) => { launched.push(`${kind}:${path}`); } };
-    await assert.rejects(openLocalPathWithDeps({ path: shortPath }, deps), /打开此文件需要先在界面中确认/);
+    await assert.rejects(openLocalPathWithDeps({ path: shortPath }, deps), (error) => {
+      assert.ok(error.message.startsWith(`${OPEN_NEEDS_CONFIRM}：\n`), `unconfirmed alias refusal carries the shared confirm prefix: ${error.message}`);
+      assert.ok(error.message.includes(snap.path), `unconfirmed alias refusal names the literal opened path: ${error.message}`);
+      assert.ok(error.message.includes(`（实际文件：${snap.realPath}）`), `unconfirmed alias refusal discloses the actual file too: ${error.message}`);
+      return true;
+    });
     assert.deepEqual(launched, [], 'unconfirmed alias never launches');
     const opened = await openLocalPathWithDeps({ path: shortPath, confirmedTarget: snap.realPath }, deps);
     assert.deepEqual(opened, { path: snap.path, kind: 'file' });
@@ -293,7 +309,12 @@ test('CCE-F2 real symlink: report.exe → really-a-benign-notes.txt is shown tra
 
     const launched = [];
     const deps = { launch: async (path, kind) => { launched.push(`${kind}:${path}`); } };
-    await assert.rejects(openLocalPathWithDeps({ path: link }, deps), /打开此文件需要先在界面中确认/);
+    await assert.rejects(openLocalPathWithDeps({ path: link }, deps), (error) => {
+      assert.ok(error.message.startsWith(`${OPEN_NEEDS_CONFIRM}：\n`), `unconfirmed symlink refusal carries the shared confirm prefix: ${error.message}`);
+      assert.ok(error.message.includes(snap.path), `unconfirmed symlink refusal names the literal opened path: ${error.message}`);
+      assert.ok(error.message.includes(`（实际文件：${snap.realPath}）`), `unconfirmed symlink refusal discloses the actual file too: ${error.message}`);
+      return true;
+    });
     assert.deepEqual(launched, []);
     const opened = await openLocalPathWithDeps({ path: link, confirmedTarget: snap.realPath }, deps);
     assert.deepEqual(opened, { path: snap.path, kind: 'file' });
@@ -323,7 +344,12 @@ test('CCE-F2 real NTFS: ordinary setup.exe shows only the literal path and still
 
     const launched = [];
     const deps = { launch: async (path, kind) => { launched.push(`${kind}:${path}`); } };
-    await assert.rejects(openLocalPathWithDeps({ path: exe }, deps), /打开此文件需要先在界面中确认/);
+    await assert.rejects(openLocalPathWithDeps({ path: exe }, deps), (error) => {
+      assert.ok(error.message.startsWith(`${OPEN_NEEDS_CONFIRM}：\n`), `ordinary unconfirmed .exe refusal carries the shared confirm prefix: ${error.message}`);
+      assert.ok(error.message.includes(snap.path), `ordinary unconfirmed .exe refusal names the literal opened path: ${error.message}`);
+      assert.equal(error.message.includes('实际文件'), false, `ordinary .exe with the same canonical name has no redundant actual-file line: ${error.message}`);
+      return true;
+    });
     assert.deepEqual(launched, []);
     const opened = await openLocalPathWithDeps({ path: exe, confirmedTarget: snap.realPath }, deps);
     assert.deepEqual(opened, { path: snap.path, kind: 'file' });

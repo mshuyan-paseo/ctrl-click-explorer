@@ -10,12 +10,16 @@ export const OPEN_REFRESH_REQUIRED = "插件已更新，请刷新界面后重试
 export const OPEN_TARGET_CHANGED = "目标已变化，请重新点击";
 export const INVALID_TARGET_RESPONSE = "插件返回的目标信息不完整，请刷新界面后重试（未打开文件）。";
 
-/** Normalize a Windows path for comparison only (never opening): extended prefix, separators, dots, trailing separators, case. */
+/** Fold only ASCII A-Z. NTFS does not equate Unicode lookalikes such as Kelvin sign K or Angstrom sign Å with ASCII/other letters. */
+function asciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+}
+
+/** Normalize a Windows path for comparison only (never opening): extended prefix, separators, dots, trailing separators, ASCII case. */
 function canonicalWindowsPathForCompare(input: string): string {
-  let value = String(input);
-  if (value.startsWith("\\\\?\\UNC\\")) value = `\\\\${value.slice(8)}`;
+  let value = String(input).replace(/\//g, "\\");
+  if (asciiLower(value.slice(0, 8)) === "\\\\?\\unc\\") value = `\\\\${value.slice(8)}`;
   else if (value.startsWith("\\\\?\\")) value = value.slice(4);
-  value = value.replace(/\//g, "\\");
   let prefix = "";
   let rest = value;
   if (value.startsWith("\\\\")) {
@@ -31,7 +35,7 @@ function canonicalWindowsPathForCompare(input: string): string {
     if (segment === "..") { segments.pop(); continue; }
     segments.push(segment);
   }
-  return `${prefix}\\${segments.join("\\")}`.toLowerCase();
+  return asciiLower(`${prefix}\\${segments.join("\\")}`);
 }
 
 /** True when two Windows spellings denote the same target for confirmation purposes. */

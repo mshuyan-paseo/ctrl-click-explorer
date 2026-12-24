@@ -1521,10 +1521,11 @@ export function redactCredentialText(text: string, options: RedactCredentialOpti
 /**
  * A raw UTF-16 slice may cut a rendered placeholder in half. Partial placeholders such as
  * "?[R…" are no longer inert (the next call would treat them as a fresh query/prefix), which
- * would break idempotence of capped output. Whenever the cut lands inside or exactly at the
- * end of a placeholder occurrence, drop that whole surrounding non-whitespace token instead;
- * the truncation marker then follows whitespace/complete syntax and the prefix is a fixed
- * point again. Single-character placeholders ("~") cannot be cut internally and are skipped.
+ * would break idempotence of capped output. Whenever the cut lands after the start of a
+ * non-whitespace token that contains a placeholder and before/at that placeholder's end
+ * (including truncating the raw key syntax immediately before the placeholder), drop the
+ * whole token instead; the truncation marker then follows whitespace/complete syntax and the
+ * prefix is a fixed point again. Single-character placeholders ("~") are skipped.
  */
 function backOffCutInsidePlaceholder(out: string, cut: number, placeholders: readonly string[]): number {
   let next = cut;
@@ -1533,11 +1534,11 @@ function backOffCutInsidePlaceholder(out: string, cut: number, placeholders: rea
     changed = false;
     for (const placeholder of placeholders) {
       let idx = out.indexOf(placeholder);
-      while (idx >= 0 && idx < next) {
+      while (idx >= 0) {
         const end = idx + placeholder.length;
-        if (next > idx && next <= end) {
-          let tokenStart = idx;
-          while (tokenStart > 0 && !/\s/u.test(out[tokenStart - 1]!)) tokenStart -= 1;
+        let tokenStart = idx;
+        while (tokenStart > 0 && !/\s/u.test(out[tokenStart - 1]!)) tokenStart -= 1;
+        if (next > tokenStart && next <= end) {
           if (tokenStart < next) {
             next = tokenStart;
             changed = true;
