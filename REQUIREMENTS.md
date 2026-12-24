@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-24`（可执行文件确认重设计 + 229-1 最终脱敏母版同步 + 审查 234-R83 修复：服务端唯一解析与单一分类函数，用户已决定 allowlist（已知安全类型直接打开、其余一律先确认）；无状态确认所见目标 `confirmedTarget`，仅按 ASCII `A-Z` 折叠大小写、不把 Kelvin `K`/Angstrom `Å` 等 Unicode 字符与 ASCII 或其他字母混同；`.pps` 是旧式二进制放映，已从直开表移除并一律确认，`.ppsx` 仍直开；`.sh`、启用宏 Office、Visio 宏绘图与 Access 先确认，旧式二进制 Office 八项显式豁免不变。`shared/private-text-redaction.ts` 已精准重同步为 229-1 最终母版（76101 字节、SHA-256 `70c3f6ab…`，含 `backOffCutInsidePlaceholder` 整 token 回退加固）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `dcb110af…`，560 条）；邮箱遮蔽恒开、闭集 `@` 整段遮蔽，脱敏回归及隐私零泄漏断言未削弱。已同步 REQ-03、REQ-07、REQ-10–REQ-15、非目标、测试绑定与变更记录；版本保持 `0.5.4` / SDK `0.22.4`。）
+- 最后更新：`2026-12-24`（v0.5.5 发布内容：可执行文件确认重设计 + 229-1 最终脱敏母版同步 + 审查 234-R83 修复：服务端唯一解析与单一分类函数，用户已决定 allowlist（已知安全类型直接打开、其余一律先确认）；无状态确认所见目标 `confirmedTarget`，仅按 ASCII `A-Z` 折叠大小写、不把 Kelvin `K`/Angstrom `Å` 等 Unicode 字符与 ASCII 或其他字母混同；`.pps` 是旧式二进制放映，已从直开表移除并一律确认，`.ppsx` 仍直开；`.sh`、启用宏 Office、Visio 宏绘图与 Access 先确认，旧式二进制 Office 八项显式豁免不变。`shared/private-text-redaction.ts` 已精准重同步为 229-1 最终母版（76101 字节、SHA-256 `70c3f6ab…`，含 `backOffCutInsidePlaceholder` 整 token 回退加固）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `dcb110af…`，560 条）；邮箱遮蔽恒开、闭集 `@` 整段遮蔽，脱敏回归及隐私零泄漏断言未削弱。已同步 REQ-03、REQ-07、REQ-10–REQ-15、非目标、测试绑定与变更记录。发布前版本清单保持 `0.5.4` / SDK `0.22.4`，由原版 `scripts/release.mjs 0.5.5` 零绕过原子升级并发布 `v0.5.5`。）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
