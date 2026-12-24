@@ -1,9 +1,9 @@
 import type { DomClickEvent, DomDocument, DomElement } from "./dom.ts";
 import { parseLinkTarget } from "../shared/local-path.ts";
-import { isExecutablePath } from "../shared/executable.ts";
+import { formatExecutableTarget, isExecutablePath } from "../shared/executable.ts";
 import type { DesktopDiagnostic } from "../shared/diagnostic.ts";
 import type { PathMapping } from "../shared/path-mapping.ts";
-import { boundUiText, sanitizeUiError } from "../shared/ui-error.ts";
+import { MAX_UI_MESSAGE_CHARS, boundUiText, sanitizeUiError } from "../shared/ui-error.ts";
 
 export type ResolvedPath =
   | {
@@ -119,6 +119,90 @@ export const NOT_READY_REPORT_ROUNDS = 3;
  * selecting on it would be a phantom dependency.
  */
 export const DEFAULT_MESSAGE_LINK_SELECTOR = '[data-message-id]';
+
+/**
+ * 228-B / CCE-F3: user notices are assembled by priority, never by cutting the
+ * final string from the head:
+ *  - the fixed Chinese title/prefix is always shown in full;
+ *  - the mapping `origin` (the user's own clicked Linux path, its mapped
+ *    Windows path and the "adjust the mapping" guidance) is raw functional
+ *    context and is reserved BEFORE the external reason. Ordinary paths keep
+ *    the origin whole; only extreme paths are bounded separately (middle
+ *    elision keeps the identifying head AND the file-name tail of each path);
+ *  - the remaining character budget is handed to `sanitizeUiError(reason,
+ *    budget)`, which always redacts first and truncates last within budget.
+ * The final assembled notice is therefore strictly <= 1000 chars.
+ */
+const UI_PATH_TRUNCATION_MARKER = '…[truncated]';
+const UI_MAX_ORIGIN_CHARS = 700;
+const UI_OPEN_FAILURE_TITLE_LINE = '无法用系统默认程序打开\n';
+const UI_LOCATE_FAILURE_TITLE_LINE = '无法在文件管理器中定位\n';
+const UI_LOCATE_FAILURE_DETAIL_PREFIX = '目录或文件不存在，或无法访问（';
+const UI_MAPPING_ORIGIN_PREFIX = '\n\n链接中的 Linux 路径 ';
+const UI_MAPPING_ORIGIN_MIDDLE = ' 按“Linux 路径映射”设置换算为 ';
+const UI_MAPPING_ORIGIN_SUFFIX = '；如果本机位置不同，请在设置中调整映射。';
+
+/** Bounded display truncation of one already-safe functional path: keep head and tail, marker counted inside. */
+function boundPathMiddle(value: string, maxLength: number): string {
+  const text = String(value);
+  if (text.length <= maxLength) return text;
+  if (maxLength <= 0) return '';
+  if (maxLength <= UI_PATH_TRUNCATION_MARKER.length) return text.slice(0, maxLength);
+  const keep = maxLength - UI_PATH_TRUNCATION_MARKER.length;
+  const head = Math.ceil(keep / 2);
+  const tail = keep - head;
+  return text.slice(0, head) + UI_PATH_TRUNCATION_MARKER + (tail > 0 ? text.slice(text.length - tail) : '');
+}
+
+/** Raw mapping explanation (user's own functional context, intentionally not re-redacted). */
+function rawMappingOrigin(linuxPath: string, mappedPath: string): string {
+  return `${UI_MAPPING_ORIGIN_PREFIX}${linuxPath}${UI_MAPPING_ORIGIN_MIDDLE}${mappedPath}${UI_MAPPING_ORIGIN_SUFFIX}`;
+}
+
+/**
+ * Reserve the complete origin when it fits the origin budget. Only when the
+ * two functional paths are extreme is each path bounded separately (head+tail)
+ * while the full guidance sentence stays intact; heading/path/mid/fixed suffix
+ * lengths are accounted for exactly, so the result never exceeds maxChars.
+ */
+function boundMappingOrigin(linuxPath: string, mappedPath: string, maxChars: number = UI_MAX_ORIGIN_CHARS): string {
+  const raw = rawMappingOrigin(linuxPath, mappedPath);
+  if (raw.length <= maxChars) return raw;
+  const fixed = UI_MAPPING_ORIGIN_PREFIX.length + UI_MAPPING_ORIGIN_MIDDLE.length + UI_MAPPING_ORIGIN_SUFFIX.length;
+  const available = Math.max(0, maxChars - fixed);
+  if (available === 0) return boundUiText(`${UI_MAPPING_ORIGIN_PREFIX}${UI_MAPPING_ORIGIN_MIDDLE}${UI_MAPPING_ORIGIN_SUFFIX}`, maxChars);
+  const fair = Math.floor(available / 2);
+  let linuxCap: number;
+  let mappedCap: number;
+  if (linuxPath.length <= fair) {
+    linuxCap = linuxPath.length;
+    mappedCap = Math.min(mappedPath.length, available - linuxCap);
+  } else if (mappedPath.length <= fair) {
+    mappedCap = mappedPath.length;
+    linuxCap = Math.min(linuxPath.length, available - mappedCap);
+  } else {
+    linuxCap = fair;
+    mappedCap = available - fair;
+  }
+  const origin = rawMappingOrigin(boundPathMiddle(linuxPath, linuxCap), boundPathMiddle(mappedPath, mappedCap));
+  return origin.length <= maxChars ? origin : boundUiText(origin, maxChars);
+}
+
+/** Fixed title + sanitized external reason (within remaining budget) + full/reserved mapping origin. */
+function buildOpenFailureNotice(reason: string, targetPath: string, linuxPath: string | null): string {
+  const origin = linuxPath ? boundMappingOrigin(linuxPath, targetPath) : '';
+  const reasonBudget = Math.max(0, MAX_UI_MESSAGE_CHARS - UI_OPEN_FAILURE_TITLE_LINE.length - origin.length);
+  const reasonText = sanitizeUiError(reason, reasonBudget);
+  return boundUiText(`${UI_OPEN_FAILURE_TITLE_LINE}${reasonText}${origin}`, MAX_UI_MESSAGE_CHARS);
+}
+
+/** Ctrl+click missing target: fixed title/code + bounded functional target path + reserved mapping origin. */
+function buildLocateFailureNotice(code: string, targetPath: string, linuxPath: string | null): string {
+  const titleAndCode = `${UI_LOCATE_FAILURE_TITLE_LINE}${UI_LOCATE_FAILURE_DETAIL_PREFIX}${code}）：`;
+  const origin = linuxPath ? boundMappingOrigin(linuxPath, targetPath) : '';
+  const pathBudget = Math.max(0, MAX_UI_MESSAGE_CHARS - titleAndCode.length - origin.length);
+  return boundUiText(`${titleAndCode}${boundPathMiddle(targetPath, pathBudget)}${origin}`, MAX_UI_MESSAGE_CHARS);
+}
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
@@ -424,13 +508,14 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         replayClick(anchor);
         return;
       }
-      const origin = linuxPath ? `\n\n链接中的 Linux 路径 ${linuxPath} 按“Linux 路径映射”设置换算为 ${resolved.path}；如果本机位置不同，请在设置中调整映射。` : "";
       // D146-N ruling: this notice contains no external error.message — only the
       // user's own clicked/mapped target path and the structured code. Those are
       // visible functional context on the local desktop surface (the same paths
       // are already on screen in the clicked link), so they stay raw; hiding them
       // made the mapping impossible to debug from the prompt.
-      showError(boundUiText(`无法在文件管理器中定位\n目录或文件不存在，或无法访问（${resolved.code}）：${resolved.path}${origin}`));
+      // 228-B / CCE-F3: title/code + origin are reserved first; an extreme target
+      // path is bounded on its own (head+tail) so the mapping context survives.
+      showError(buildLocateFailureNotice(resolved.code, resolved.path, linuxPath));
       return;
     }
     if (event.ctrlKey) {
@@ -439,12 +524,13 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
     }
     // The confirmation is not a backend RPC: a user may need more than the RPC
     // timeout to read it, and timing it out would discard a valid "yes".
-    // 224-B CCE-01: use the server's literal-or-real judgement (with the literal fallback for
-    // older/mock hosts that omit the field), show the real long file name when known, and keep
-    // opening the literal `resolved.path` unchanged.
-    const executable = resolved.executable === true || isExecutablePath(resolved.path);
-    const displayPath = resolved.realPath ?? resolved.path;
-    if (executable && !(await confirm(`将用系统默认程序打开可执行文件：\n${displayPath}`))) return;
+    // 224-B CCE-01 + 228-B CCE-F2/F5: the server judges executable/macro status for FILES only
+    // (literal OR realpath). The client mirrors that judgement, never confirms a directory
+    // whose name merely ends in `.exe`/`.cmd`, ALWAYS names the literal path actually sent to
+    // the default handler, and additionally shows the real target when it differs after
+    // normalization (`.DOC`→`.docm`, `.EXE`→`.execonfig`, `.exe` symlink → benign long name).
+    const executable = resolved.kind === "file" && (resolved.executable === true || isExecutablePath(resolved.path));
+    if (executable && !(await confirm(`将用系统默认程序打开可执行文件：\n${formatExecutableTarget(resolved.path, resolved.realPath)}`))) return;
     if (!isLive(operation)) return;
     await timed(actions.openPath(resolved.path, executable));
   };
@@ -481,11 +567,13 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         operation.live = false;
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);
-        const origin = target.linuxPath ? `\n\n链接中的 Linux 路径 ${target.linuxPath} 按“Linux 路径映射”设置换算为 ${target.path}；如果本机位置不同，请在设置中调整映射。` : "";
         // D146-N ruling: only the EXTERNAL error reason goes through the
         // sanitizer. The user's clicked Linux path and its mapped Windows path in
         // `origin` are visible functional context and must reach the toast raw.
-        showError(boundUiText(`无法用系统默认程序打开\n${sanitizeUiError(reason)}${origin}`));
+        // 228-B / CCE-F3: reserve the fixed title and the complete origin first;
+        // the external reason is redacted-then-truncated inside its own remaining
+        // budget, so a verbose error can never squeeze the mapped paths out.
+        showError(buildOpenFailureNotice(reason, target.path, target.linuxPath));
       } finally { busy = false; inFlight = null; }
     })();
   };

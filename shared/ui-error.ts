@@ -35,12 +35,19 @@ export function boundUiText(text: string, maxLength: number = MAX_UI_MESSAGE_CHA
   return value.slice(0, limit - UI_TRUNCATION_MARKER.length) + UI_TRUNCATION_MARKER;
 }
 
-export function sanitizeUiError(message: string): string {
+/**
+ * 228-B / CCE-F3: callers assembling a fixed title + reason + functional
+ * `origin` reserve the title/origin budget first and hand only the remaining
+ * budget here. Redaction still always runs before the strict cap; omitted or
+ * non-finite limits keep the historical 1000-char default.
+ */
+export function sanitizeUiError(message: string, maxLength: number = MAX_UI_ERROR_CHARS): string {
+  const limit = Number.isFinite(maxLength) ? Math.max(0, Math.floor(maxLength)) : MAX_UI_ERROR_CHARS;
   // Redaction always runs before the strict cap (the shared authority counts the marker inside it).
   return redactPrivateText(message, {
     mode: "all",
     redactEmails: true,
-    maxLength: MAX_UI_ERROR_CHARS,
+    maxLength: limit,
     truncationMarker: UI_TRUNCATION_MARKER,
   });
 }

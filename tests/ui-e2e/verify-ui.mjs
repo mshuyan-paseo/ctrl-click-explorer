@@ -146,6 +146,8 @@ try {
     assert.ok(box && box.height > 0, `short-name confirmation dialog pixels: ${JSON.stringify(box)}`);
     const confirmMessage = await page.locator('[data-dialog-message]').textContent();
     assert.ok(confirmMessage.includes('macro-enabled-document.docm'), `real long file name is shown: ${confirmMessage}`);
+    assert.ok(confirmMessage.includes('C:\\work\\MACRO~1.DOC'), `literal opened path is shown too: ${confirmMessage}`);
+    assert.ok(confirmMessage.includes('（实际文件：C:\\work\\macro-enabled-document.docm）'), `actual target is labelled as such: ${confirmMessage}`);
     await page.locator('[data-dialog-cancel]').click();
     await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
     assert.equal((await state()).opens.length, opensBefore, 'cancel never opens the short-name alias');
@@ -180,6 +182,146 @@ try {
       window.fixture.setOpen(null);
       window.fixture.toasts = [];
       window.fixture.toastEmitter.emit();
+    });
+  });
+
+  await test('228-B CCE-F2：真实浏览器确认框同时展示字面打开路径与实际真实文件，普通 .exe 只展示字面路径', async () => {
+    await page.evaluate(() => {
+      window.fixture.setResolve((path) => path === 'C:\\work\\setup.exe'
+        ? {
+            exists: true,
+            path: 'C:\\work\\report.exe',
+            directory: 'C:\\work',
+            kind: 'file',
+            executable: true,
+            realPath: 'C:\\work\\really-a-benign-notes.txt',
+          }
+        : { exists: true, path, directory: 'C:\\work', kind: 'file' });
+    });
+    const opensBefore = (await state()).opens.length;
+    await msgLink('C:/work/setup.exe:12').click();
+    await page.waitForSelector('[data-dialog-box]');
+    const reportedBox = await rectOf('[data-dialog-box]');
+    assert.ok(reportedBox && reportedBox.height > 0 && reportedBox.width > 0, `reverse-alias dialog pixels: ${JSON.stringify(reportedBox)}`);
+    const reverseMessage = await page.locator('[data-dialog-message]').textContent();
+    assert.equal(
+      reverseMessage,
+      '将用系统默认程序打开可执行文件：\nC:\\work\\report.exe\n（实际文件：C:\\work\\really-a-benign-notes.txt）',
+      'literal .exe entry AND the harmless real target are both visible',
+    );
+    await page.locator('[data-dialog-cancel]').click();
+    await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
+    await page.waitForTimeout(100);
+    assert.equal((await state()).opens.length, opensBefore, 'cancel never opens the literal .exe symlink');
+
+    // Ordinary .exe: real path normalizes to the literal path → only the literal path is shown.
+    await page.evaluate(() => {
+      window.fixture.setResolve((path) => path === 'C:\\work\\setup.exe'
+        ? { exists: true, path, directory: 'C:\\work', kind: 'file', executable: true, realPath: path }
+        : { exists: true, path, directory: 'C:\\work', kind: 'file' });
+    });
+    await msgLink('C:/work/setup.exe:12').click();
+    await page.waitForSelector('[data-dialog-box]');
+    const ordinaryMessage = await page.locator('[data-dialog-message]').textContent();
+    assert.equal(ordinaryMessage, '将用系统默认程序打开可执行文件：\nC:\\work\\setup.exe');
+    assert.ok(!ordinaryMessage.includes('实际文件'), 'ordinary .exe is not cluttered with a duplicate real path');
+    await page.locator('[data-dialog-cancel]').click();
+    await page.waitForSelector('[data-dialog-box]', { state: 'detached' });
+    assert.equal((await state()).opens.length, opensBefore);
+    await page.evaluate(() => window.fixture.setResolve(null));
+  });
+
+  await test('228-B CCE-F3：真实通知条面对超长外部原因与极端映射路径仍保留标题、完整/关键 origin 与指引，总长≤1000 且敏感信息零泄漏', async () => {
+    await page.evaluate(() => {
+      window.fixture.toasts = [];
+      window.fixture.toastEmitter.emit();
+      window.fixture.setResolve(null);
+      window.fixture.emitMappings([{ linux: '/e/', windows: 'E:\\' }]);
+      window.fixture.setOpen(async () => {
+        throw new Error(`启动失败：contact leaked.person@example.invalid PGPASSWORD=syntheticPGPASS789 backup 'D:\\CorpSecrets\\annual report.txt' failed ` + 'verbosity '.repeat(180) + 'end-of-reason');
+      });
+    });
+    await msgLink('/e/work/a.md').click();
+    await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.startsWith('无法用系统默认程序打开\n')));
+    const longReasonToast = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((n) => n.textContent.includes('无法用系统默认程序打开'));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, height: r.height, width: r.width };
+    });
+    assert.ok(longReasonToast && longReasonToast.height > 0 && longReasonToast.width > 0, `long-reason toast pixels: ${JSON.stringify(longReasonToast)}`);
+    const origin = '\n\n链接中的 Linux 路径 /e/work/a.md 按“Linux 路径映射”设置换算为 E:\\work\\a.md；如果本机位置不同，请在设置中调整映射。';
+    assert.ok(longReasonToast.text.length <= 1000, `toast stays strictly <=1000: ${longReasonToast.text.length}`);
+    assert.ok(longReasonToast.text.startsWith('无法用系统默认程序打开\n'), 'fixed title preserved');
+    assert.ok(longReasonToast.text.includes(origin), `complete origin survives a verbose reason: ${longReasonToast.text.slice(-140)}`);
+    for (const marker of ['启动失败', '[邮箱已隐藏]', 'PGPASSWORD=[REDACTED]', '[路径已隐藏]', '…[truncated]']) {
+      assert.ok(longReasonToast.text.includes(marker), `redacted reason keeps ${marker}: ${longReasonToast.text}`);
+    }
+    for (const secret of ['leaked.person@example.invalid', 'syntheticPGPASS789', 'CorpSecrets', 'annual report.txt', 'end-of-reason']) {
+      assert.ok(!longReasonToast.text.includes(secret), `toast must not leak/retain ${secret}: ${longReasonToast.text}`);
+    }
+
+    // Extreme mapped paths: both functional paths keep their identifying head/tail and the
+    // guidance sentence while the external reason is still redacted within the remaining budget.
+    await page.evaluate(() => {
+      window.fixture.toasts = [];
+      window.fixture.toastEmitter.emit();
+      const anchor = document.createElement('a');
+      anchor.id = 'huge-mapped-path-228b';
+      anchor.setAttribute('href', `/e/${'deep-segment/'.repeat(90)}report.md`);
+      anchor.textContent = 'extreme mapped path';
+      const p = document.createElement('p');
+      p.appendChild(anchor);
+      document.querySelector('article[data-message-id="m1"]').appendChild(p);
+    });
+    await page.locator('#huge-mapped-path-228b').click();
+    await page.waitForFunction(() => window.fixture.toasts.some((t) => t.message.startsWith('无法用系统默认程序打开\n')));
+    const extremeToast = await page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((n) => n.textContent.includes('无法用系统默认程序打开'));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { text: el.textContent, height: r.height, width: r.width };
+    });
+    assert.ok(extremeToast && extremeToast.height > 0 && extremeToast.width > 0, `extreme-path toast pixels: ${JSON.stringify(extremeToast)}`);
+    assert.ok(extremeToast.text.length <= 1000, `extreme toast <=1000: ${extremeToast.text.length}`);
+    for (const marker of ['无法用系统默认程序打开\n', '启动失败', '链接中的 Linux 路径 /e/deep-segment/', '换算为 E:\\deep-segment\\', '如果本机位置不同，请在设置中调整映射。', 'report.md', '…[truncated]', '[邮箱已隐藏]', 'PGPASSWORD=[REDACTED]']) {
+      assert.ok(extremeToast.text.includes(marker), `extreme toast keeps ${marker}: ${extremeToast.text}`);
+    }
+    for (const secret of ['leaked.person@example.invalid', 'syntheticPGPASS789', 'CorpSecrets', 'annual report.txt']) {
+      assert.ok(!extremeToast.text.includes(secret), `extreme toast must not leak ${secret}`);
+    }
+    await page.evaluate(() => {
+      document.querySelector('#huge-mapped-path-228b')?.parentElement?.remove();
+      window.fixture.setOpen(null);
+      window.fixture.emitMappings([]);
+      window.fixture.toasts = [];
+      window.fixture.toastEmitter.emit();
+    });
+  });
+
+  await test('228-B CCE-F5：真实浏览器点击名为 release.exe 的目录不弹可执行确认，直接按目录打开', async () => {
+    await page.evaluate(() => {
+      window.fixture.setResolve((path) => path.endsWith('release.exe')
+        ? { exists: true, path: 'C:\\work\\release.exe', directory: 'C:\\work', kind: 'directory', executable: false, realPath: null }
+        : { exists: true, path, directory: path.replace(/[\\/][^\\/]*$/, ''), kind: 'file' });
+      const anchor = document.createElement('a');
+      anchor.id = 'dir-release-228b';
+      anchor.setAttribute('href', 'C:/work/release.exe');
+      anchor.textContent = 'release.exe folder';
+      const p = document.createElement('p');
+      p.appendChild(anchor);
+      document.querySelector('article[data-message-id="m1"]').appendChild(p);
+    });
+    const opensBefore = (await state()).opens.length;
+    await page.locator('#dir-release-228b').click();
+    await page.waitForFunction((before) => window.fixture.opens.length === before + 1, opensBefore);
+    await page.waitForTimeout(150);
+    const s = await state();
+    assert.deepEqual(s.opens.at(-1), { path: 'C:\\work\\release.exe', confirmed: false }, 'directory opened as a folder, never marked executable-confirmed');
+    assert.equal(await page.locator('[data-dialog-box]').count(), 0, 'no executable confirmation for a directory named release.exe');
+    await page.evaluate(() => {
+      document.querySelector('#dir-release-228b')?.parentElement?.remove();
+      window.fixture.setResolve(null);
     });
   });
 

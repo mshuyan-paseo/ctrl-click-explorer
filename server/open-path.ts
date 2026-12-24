@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { win32 } from "node:path";
 import { probeLocalPath } from "./local-path.ts";
-import { isExecutablePath } from "../shared/executable.ts";
+import { formatExecutableTarget, isExecutablePath } from "../shared/executable.ts";
 
 const SYSTEM_ROOT = process.env.SystemRoot ?? process.env.windir ?? "C:\\Windows";
 const RUNDLL32 = win32.join(SYSTEM_ROOT, "System32", "rundll32.exe");
@@ -69,7 +69,10 @@ export async function openLocalPathWithDeps({ path, confirmed }: { path: string;
     resolved.kind === "file" &&
     (resolved.executable || isExecutablePath(resolved.path) || isExecutablePath(path));
   if (executable && confirmed !== true) {
-    throw new Error(`打开可执行文件需要先在界面中确认：${resolved.realPath ?? resolved.path}`);
+    // 228-B / CCE-F2: name the literal path actually opened first; when the real
+    // target differs after normalization (8.3 alias or symlink) show it too so the
+    // refusal is as transparent as the client confirmation.
+    throw new Error(`打开可执行文件需要先在界面中确认：${formatExecutableTarget(resolved.path, resolved.realPath)}`);
   }
   await deps.launch(resolved.path, resolved.kind);
   return { path: resolved.path, kind: resolved.kind };

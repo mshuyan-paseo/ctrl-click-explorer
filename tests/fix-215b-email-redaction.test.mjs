@@ -171,9 +171,9 @@ test('224-M CCE: mixed-script IDN, punycode, version-prefixed domains and com1-l
   }
 });
 
-test('224-M CCE: the synced shared vector fixture carries all 475 entries including the 224-M regressions', () => {
+test('228-B/228-M CCE: the synced shared vector fixture carries all 487 entries including the 224-M and 228-M regressions', () => {
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/path-redaction-vectors.json', import.meta.url), 'utf8'));
-  assert.equal(fixture.vectors.length, 475);
+  assert.equal(fixture.vectors.length, 487);
   for (const id of [
     'd224-idn-mixed-vermoegensberater-period',
     'd224-version-prefixed-release-example-com',
@@ -181,5 +181,13 @@ test('224-M CCE: the synced shared vector fixture carries all 475 entries includ
     'd224-nonemail-version-whole-prerelease-words',
   ]) {
     assert.ok(fixture.vectors.some((v) => v.id === id), `missing 224-M vector ${id}`);
+  }
+  for (const id of [
+    'd228m-pem-private-key-multiline-short-last-line',
+    'd228m-pem-rsa-private-key-crlf',
+    'd228m-pem-unclosed-truncated-openssh-payload-tail-fail-closed',
+    'd228m-pem-certificate-preserved',
+  ]) {
+    assert.ok(fixture.vectors.some((v) => v.id === id), `missing 228-M vector ${id}`);
   }
 });

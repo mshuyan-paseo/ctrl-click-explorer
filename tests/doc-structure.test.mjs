@@ -52,13 +52,17 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
   const ordered = [...changeLog.matchAll(/^- `\d{4}-\d{2}-\d{2}`（派单 (\d+-[A-Z])/gm)].map((match) => match[1]);
-  // 224-B stage 2 then stage 1 add their records on top; the 220-A/218-B ordering below is unchanged.
-  assert.equal(ordered[0], "224-B", "latest 224-B stage-2 record is first under 需求变更记录");
-  assert.equal(ordered[1], "224-B", "the 224-B stage-1 record follows stage 2 under 需求变更记录");
-  assert.equal(ordered[2], "220-A", "the 220-A stage-2 record follows under 需求变更记录");
-  assert.equal(ordered[3], "220-A", "the 220-A stage-1 record follows stage 2 under 需求变更记录");
-  assert.equal(ordered[4], "218-B", "the repaired 218-B record is the next latest entry under 需求变更记录");
+  // 228-B stage 2 then stage 1 are the newest records on top; the 224-B/220-A/218-B ordering below is unchanged.
+  assert.equal(ordered[0], "228-B", "latest 228-B stage-2 record is first under 需求变更记录");
+  assert.equal(ordered[1], "228-B", "the 228-B stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[2], "224-B", "the 224-B stage-2 record follows 228-B under 需求变更记录");
+  assert.equal(ordered[3], "224-B", "the 224-B stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[4], "220-A", "the 220-A stage-2 record follows under 需求变更记录");
+  assert.equal(ordered[5], "220-A", "the 220-A stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[6], "218-B", "the repaired 218-B record is the next latest entry under 需求变更记录");
   assert.ok(ordered.includes("215-B") && ordered.includes("207-D"), "historical 215-B/207-D change records stay after it");
+  assert.ok(changeLog.indexOf("派单 228-B 阶段二") < changeLog.indexOf("派单 228-B 阶段一"), "228-B stage-2 record is listed before stage-1");
+  assert.ok(changeLog.indexOf("派单 228-B 阶段一") < changeLog.indexOf("派单 224-B 阶段二"), "228-B stage-1 record is listed before 224-B stage-2");
   assert.ok(changeLog.indexOf("派单 224-B 阶段二") < changeLog.indexOf("派单 224-B 阶段一"), "224-B stage-2 record is listed before stage-1");
   assert.ok(changeLog.indexOf("派单 224-B 阶段一") < changeLog.indexOf("派单 220-A 阶段二"), "224-B records precede 220-A stage 2");
   assert.ok(changeLog.indexOf("派单 220-A 阶段二") < changeLog.indexOf("派单 220-A 阶段一"), "stage-2 220-A record is listed before stage-1");

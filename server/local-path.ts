@@ -76,7 +76,11 @@ async function judgeExecutable(
   const realExecutable = realPath !== null && isExecutablePath(realPath);
   // If the real long name cannot be obtained, an 8.3 short-name alias (~digits) may hide an
   // executable/macro extension behind a harmless-looking literal one; require confirmation.
-  const shortNameSuspicious = realPath === null && /~\d/.test(win32.basename(normalized));
+  // 228-B / CCE-F4: strip trailing separators/whitespace BEFORE taking the basename; otherwise
+  // `MACRO-~1.DOC\` would be inspected with an empty/trailing-space component and slip through
+  // exactly when realpath.native fails (EACCES etc.).
+  const shortNameProbe = normalized.replace(/[\\/\s]+$/, "");
+  const shortNameSuspicious = realPath === null && /~\d/.test(win32.basename(shortNameProbe));
   return { executable: literalExecutable || realExecutable || shortNameSuspicious, realPath };
 }
 
@@ -105,7 +109,8 @@ export async function probeLocalPath({ path }: { path: string }, deps: ProbeLoca
     kind,
     // 224-B CCE-01: the returned/open path stays the literal normalized path (subst/mapped
     // drives/symlinks unchanged); `executable` is the authoritative guard judgement based on
-    // BOTH literal and realpath.native names, and `realPath` is only for confirmation display.
+    // BOTH literal and realpath.native names, and `realPath` is display-only (confirmation
+    // and unconfirmed-RPC refusal transparency, plus normalized same-target comparison).
     executable: executableJudgement.executable,
     realPath: executableJudgement.realPath,
   };

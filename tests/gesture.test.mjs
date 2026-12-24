@@ -29,7 +29,13 @@ function harness(options = {}) {
     resolvePath: async path => {
       requests.push(path);
       if (options.resolve) return options.resolve(path);
-      return { exists: true, path, directory: path, kind: 'directory' };
+      // 228-B CCE-F5 contract update: the default double now models the REAL
+      // server response for the file paths these tests click (`kind:'file'`,
+      // confirmed flag still false for non-executables). The old default
+      // claimed every path was a directory, which the server never returns for
+      // an existing `app.exe`/`.bat` file and which CCE-F5 now correctly treats
+      // as a folder (no executable confirmation). Assertions are unchanged.
+      return { exists: true, path, directory: path, kind: 'file' };
     },
     ...(options.actions ?? {}),
   }, surface);
