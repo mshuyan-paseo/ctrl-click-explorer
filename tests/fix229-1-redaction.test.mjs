@@ -12,8 +12,8 @@ import { redactPrivateText } from '../shared/private-text-redaction.ts';
 const sha256 = (relative) => createHash('sha256').update(readFileSync(new URL(relative, import.meta.url))).digest('hex');
 
 test('229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte', () => {
-  // Final 229-1 master (76101 bytes) includes the backOffCutInsidePlaceholder token-start hardening.
-  assert.equal(sha256('../shared/private-text-redaction.ts'), '70c3f6abe7fc12ebbf4ea32269afcc7ed1c73404fdad4809de2a7cce48f0ba8f');
+  // R76 final shared master (140098 bytes) includes escaped path and credential-token truncation hardening.
+  assert.equal(sha256('../shared/private-text-redaction.ts'), '8d87cd8229261e8ac6f418ca1302c677956d0cc1e108b0af4896ad2806face6a');
   assert.equal(sha256('./fixtures/path-redaction-vectors.json'), 'dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d');
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/path-redaction-vectors.json', import.meta.url), 'utf8'));
   assert.equal(fixture.revision, '229-1');
