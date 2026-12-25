@@ -52,8 +52,12 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
   assert.ok(
-    changeLog.slice(firstRecord).startsWith("- `2026-12-24`（审查 234-R83 修复"),
-    "the newest record is the plain-Chinese R83 review-fix entry",
+    changeLog.slice(firstRecord).startsWith("- `2026-12-25`（派单 240-H / R98 共享脱敏母版同步"),
+    "the newest record is the 240-H / R98 redaction-master sync entry",
+  );
+  assert.ok(
+    changeLog.indexOf("派单 240-H / R98") < changeLog.indexOf("审查 234-R83 修复"),
+    "the R98 sync record is listed before the prior R83 review-fix record",
   );
   assert.ok(
     changeLog.indexOf("审查 234-R83 修复") < changeLog.indexOf("同步 229-1 共享脱敏母版"),
@@ -68,14 +72,15 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
     "the redesign and its 229-1 sync are listed before the retained 228-B history",
   );
   const ordered = [...changeLog.matchAll(/^- `\d{4}-\d{2}-\d{2}`（派单 (\d+-[A-Z])/gm)].map((match) => match[1]);
-  // This filtered list names only historical dispatch-labelled entries; plain-Chinese records above are checked separately.
-  assert.equal(ordered[0], "228-B", "latest 228-B stage-2 record is first under 需求变更记录");
-  assert.equal(ordered[1], "228-B", "the 228-B stage-1 record follows stage 2 under 需求变更记录");
-  assert.equal(ordered[2], "224-B", "the 224-B stage-2 record follows 228-B under 需求变更记录");
-  assert.equal(ordered[3], "224-B", "the 224-B stage-1 record follows stage 2 under 需求变更记录");
-  assert.equal(ordered[4], "220-A", "the 220-A stage-2 record follows under 需求变更记录");
-  assert.equal(ordered[5], "220-A", "the 220-A stage-1 record follows stage 2 under 需求变更记录");
-  assert.equal(ordered[6], "218-B", "the repaired 218-B record is the next latest entry under 需求变更记录");
+  // This filtered list names only dispatch-labelled entries; plain-Chinese records above are checked separately.
+  assert.equal(ordered[0], "240-H", "latest 240-H / R98 sync record is first under 需求变更记录");
+  assert.equal(ordered[1], "228-B", "latest 228-B stage-2 record follows R98 under 需求变更记录");
+  assert.equal(ordered[2], "228-B", "the 228-B stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[3], "224-B", "the 224-B stage-2 record follows 228-B under 需求变更记录");
+  assert.equal(ordered[4], "224-B", "the 224-B stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[5], "220-A", "the 220-A stage-2 record follows under 需求变更记录");
+  assert.equal(ordered[6], "220-A", "the 220-A stage-1 record follows stage 2 under 需求变更记录");
+  assert.equal(ordered[7], "218-B", "the repaired 218-B record is the next later historical entry under 需求变更记录");
   assert.ok(ordered.includes("215-B") && ordered.includes("207-D"), "historical 215-B/207-D change records stay after it");
   assert.ok(changeLog.indexOf("派单 228-B 阶段二") < changeLog.indexOf("派单 228-B 阶段一"), "228-B stage-2 record is listed before stage-1");
   assert.ok(changeLog.indexOf("派单 228-B 阶段一") < changeLog.indexOf("派单 224-B 阶段二"), "228-B stage-1 record is listed before 224-B stage-2");
@@ -88,15 +93,15 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   // 3. "最后更新" summary is refreshed to the current plain-Chinese state.
   const lastUpdated = text.split(/\r?\n/).find((line) => line.startsWith("- 最后更新："));
   assert.ok(lastUpdated, "最后更新 line exists");
-  assert.match(lastUpdated, /可执行文件确认重设计/, "last-updated summary names the current executable-confirmation redesign");
-  assert.match(lastUpdated, /229-1/, "last-updated summary names the synced 229-1 redaction master");
-  assert.match(lastUpdated, /审查 234-R83 修复/, "last-updated summary names the current review-fix round");
-  assert.match(lastUpdated, /70c3f6ab/, "last-updated summary records the final 229-1 redaction master hash");
-  assert.match(lastUpdated, /\.pps/, "last-updated summary records legacy .pps confirmation");
+  assert.match(lastUpdated, /R98/, "last-updated summary names the R98 redaction-master sync");
+  assert.match(lastUpdated, /28e5cc78f501d966bc3b5d29b51a0e6f54c498c1de214569d187a5075fa91c0f/, "last-updated summary records the authoritative R98 redaction master hash");
+  assert.match(lastUpdated, /190,312 字节/, "last-updated summary records the R98 master byte size");
   assert.match(lastUpdated, /560 条/, "last-updated summary records the 560-entry shared vector fixture");
-  assert.match(lastUpdated, /confirmedTarget/, "last-updated summary names the stateless confirmed target contract");
-  assert.match(lastUpdated, /0\.5\.4/, "last-updated summary keeps the current plugin version");
+  assert.match(lastUpdated, /dcb110af/, "last-updated summary records the unchanged vector fixture hash");
+  assert.match(lastUpdated, /0\.5\.7/, "last-updated summary keeps the current plugin version");
   assert.match(lastUpdated, /0\.22\.4/, "last-updated summary keeps the current SDK baseline");
+  assert.match(lastUpdated, /desktop-bridge-failed/, "last-updated summary records the audited bridge-failure behavior");
+  assert.match(lastUpdated, /daemon-identity-failed/, "last-updated summary records the audited daemon-identity-failure behavior");
   assert.doesNotMatch(lastUpdated, /派单/, "current last-updated summary uses plain Chinese without internal dispatch labels");
 });
 

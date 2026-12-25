@@ -134,7 +134,11 @@ test('D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and
     const message = h.errors[0];
     assert.ok(message.includes('无法用系统默认程序打开'), `title kept: ${message}`);
     assert.ok(message.includes('failed to launch'), `failure reason kept: ${message}`);
-    assert.ok(message.includes('custom failure at'), `joined diagnostic kept: ${message}`);
+    // R98 母版把分号续接的空格路径并入同一隐私跨度："custom failure at " 紧夹在
+    // C:\Program Files (x86)\… 与主目录 O'Brien 路径之间，随跨度一起隐去（首段 [路径已隐藏]、主目录 ~）。
+    assert.ok(message.includes('[路径已隐藏]'), `R98 path-span placeholder kept: ${message}`);
+    assert.ok(message.includes("'~'"), `R98 home path collapses to ~ inside the absorbed span: ${message}`);
+    assert.ok(!message.includes('custom failure at'), `R98 absorbs the path-sandwiched continuation instead of keeping it verbatim: ${message}`);
     assert.ok(message.includes('rejected'), `tail reason kept: ${message}`);
     assert.ok(message.includes('PGPASSWORD=[REDACTED]'), `key kept with redacted value: ${message}`);
     assert.ok(message.includes('contact'), `surrounding reason text kept: ${message}`);
@@ -146,6 +150,22 @@ test('D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and
     }
   } finally {
     h.cleanup();
+  }
+
+  // R98 对照正控：同一真实 open-failure 出口，独立、未夹在路径跨度之间的诊断正文保持原文与首尾。
+  const control = uiHarness({
+    resolve: () => ({ exists: true, path: 'C:\\work\\report.md', directory: 'C:\\work', kind: 'file', realPath: 'C:\\work\\report.md', decision: 'direct', reason: 'known-inert' }),
+    open: async () => { throw new Error('custom failure at step 4; rejected'); },
+  });
+  try {
+    control.click('C:/work/report.md');
+    await settled();
+    assert.equal(control.errors.length, 1, 'one real showError call in R98 control');
+    const controlMessage = control.errors[0];
+    assert.ok(controlMessage.includes('无法用系统默认程序打开'), `control title kept: ${controlMessage}`);
+    assert.ok(controlMessage.includes('custom failure at step 4; rejected'), `R98 keeps standalone diagnostic verbatim: ${controlMessage}`);
+  } finally {
+    control.cleanup();
   }
 });
 
