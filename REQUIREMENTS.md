@@ -1,7 +1,7 @@
 # 点击用默认程序打开 — 原始需求档案
 
 - 插件 ID：`ctrl-click-explorer`
-- 最后更新：`2026-12-24`（v0.5.5 发布内容：可执行文件确认重设计 + 229-1 最终脱敏母版同步 + 审查 234-R83 修复：服务端唯一解析与单一分类函数，用户已决定 allowlist（已知安全类型直接打开、其余一律先确认）；无状态确认所见目标 `confirmedTarget`，仅按 ASCII `A-Z` 折叠大小写、不把 Kelvin `K`/Angstrom `Å` 等 Unicode 字符与 ASCII 或其他字母混同；`.pps` 是旧式二进制放映，已从直开表移除并一律确认，`.ppsx` 仍直开；`.sh`、启用宏 Office、Visio 宏绘图与 Access 先确认，旧式二进制 Office 八项显式豁免不变。`shared/private-text-redaction.ts` 已精准重同步为 229-1 最终母版（76101 字节、SHA-256 `70c3f6ab…`，含 `backOffCutInsidePlaceholder` 整 token 回退加固）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `dcb110af…`，560 条）；邮箱遮蔽恒开、闭集 `@` 整段遮蔽，脱敏回归及隐私零泄漏断言未削弱。已同步 REQ-03、REQ-07、REQ-10–REQ-15、非目标、测试绑定与变更记录。发布前版本清单保持 `0.5.4` / SDK `0.22.4`，由原版 `scripts/release.mjs 0.5.5` 零绕过原子升级并发布 `v0.5.5`。）
+- 最后更新：`2026-12-25`（现行状态：版本 `0.5.6`、SDK 基线 `0.22.4`；`shared/private-text-redaction.ts` 已同步为 R76 终审共享脱敏母版并与权威模板逐字节一致，140098 字节、SHA-256 `8d87cd82…`（完整 `8d87cd8229261e8ac6f418ca1302c677956d0cc1e108b0af4896ad2806face6a`），相对 229-1 终版修复 PIR JSON 转义 Windows 路径与 `PGPASSWORD=` 截断两处回归，隐私断言未削弱；`tests/fixtures/path-redaction-vectors.json` 维持 `revision:"229-1"`、189542 字节、SHA-256 `dcb110af…`、560 条向量不变。现行功能仍为可执行文件确认重设计 + 审查 234-R83 修复（现行契约见 REQ-03、REQ-07、REQ-12、REQ-15 与新增 REQ-16；REQ-10、REQ-11、REQ-13、REQ-14、REQ-15 中旧母版哈希与字节数均为历史时点记录）。以下保留 `2026-12-24` v0.5.5 发布时点的原「最后更新」摘要原文，仅作历史溯源——v0.5.5 发布内容：可执行文件确认重设计 + 229-1 最终脱敏母版同步 + 审查 234-R83 修复：服务端唯一解析与单一分类函数，用户已决定 allowlist（已知安全类型直接打开、其余一律先确认）；无状态确认所见目标 `confirmedTarget`，仅按 ASCII `A-Z` 折叠大小写、不把 Kelvin `K`/Angstrom `Å` 等 Unicode 字符与 ASCII 或其他字母混同；`.pps` 是旧式二进制放映，已从直开表移除并一律确认，`.ppsx` 仍直开；`.sh`、启用宏 Office、Visio 宏绘图与 Access 先确认，旧式二进制 Office 八项显式豁免不变。`shared/private-text-redaction.ts` 已精准重同步为 229-1 最终母版（76101 字节、SHA-256 `70c3f6ab…`，含 `backOffCutInsidePlaceholder` 整 token 回退加固）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `dcb110af…`，560 条）；邮箱遮蔽恒开、闭集 `@` 整段遮蔽，脱敏回归及隐私零泄漏断言未削弱。已同步 REQ-03、REQ-07、REQ-10–REQ-15、非目标、测试绑定与变更记录。发布前版本清单保持 `0.5.4` / SDK `0.22.4`，由原版 `scripts/release.mjs 0.5.5` 零绕过原子升级并发布 `v0.5.5`。）
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -202,7 +202,7 @@
 
 ### REQ-10：派单 220-A 阶段二 220-M 共享脱敏母版同步、444 向量与真实出口回归
 - 状态：`active`
-- 后续母版说明：本条记录 220-M 当时的同步与验收；其中“中文后缀保留字面、资源名可读”等旧期望已被 229-1 共享母版取代，现行脱敏契约、560 条向量与回归见 REQ-14，历史记录原文保留。
+- 后续母版说明：本条记录 220-M 当时的同步与验收；其中“中文后缀保留字面、资源名可读”等旧期望已被 229-1 共享母版取代；母版其后历经 229-1（`70c3f6ab…`，REQ-14 历史记录）并现行为 R76 终审版（`8d87cd82…`，140098 字节，见 REQ-16），现行脱敏契约、560 条向量与回归见 REQ-16，历史记录原文保留。
 - 来源：用户原始指令（2026-12-24 派单 220-A 阶段二；母版 `private-text-redaction.ts` SHA-256 `f165b1e5…`、`path-redaction-vectors.json` SHA-256 `a711ddcb…` 共 444 条）。**未发版**：仅推 `origin dev`，不改 main/tag/版本号（保持 `0.5.4`）。
 - 原始需求：同步 220-M 共享脱敏母版与 444 条向量；真实生产出口 `sanitizeUiError`/`sanitizeUiLogLine`/`sanitizeLogLine` 对引号内含 @、域字面量、中文后缀保留“优化”、`.mov` 真 TLD 遮蔽、`clip@2x.mov` 资源名保留给出精确且幂等输出；旧 217-M 副本先红后同步转绿；需求档案结构/字节回归保持绿。
 - 验收场景与真实宿主契约：
@@ -215,7 +215,7 @@
 
 ### REQ-11：派单 224-B 阶段一+阶段二 8.3 短名可执行真实判定、外部错误/最终提示有界与 224-M 母版同步
 - 状态：`active`
-- 后续母版说明：本条记录 224-B 当时的同步与验收；其中 prerelease/资源字面可读等旧脱敏期望已由 229-1 母版取代，现行脱敏契约见 REQ-14；8.3 短名、确认目标与有界提示的现行要求见 REQ-03、REQ-12。
+- 后续母版说明：本条记录 224-B 当时的同步与验收；其中 prerelease/资源字面可读等旧脱敏期望已由 229-1 母版取代，母版现行为 R76 终审版（`8d87cd82…`，140098 字节），现行脱敏契约见 REQ-16；8.3 短名、确认目标与有界提示的现行要求见 REQ-03、REQ-12。
 - 来源：用户原始指令（2026-12-24 派单 224-B 阶段一/阶段二，依据 `artifacts/self-check-204/final-zero-224-z2.md` CCE-01/CCE-02、224-M 定稿母版与 `fix-224b` 红绿证据）。**未发版**：阶段二仅提交并推送 `origin dev`，不改 main/tag/版本号（保持 `0.5.4`），不安装或重载插件。
 - 原始需求：Windows NTFS 8.3 短文件名别名（如 `MACRO~1.DOC` 指向真实 `macro-enabled-document.docm`）不得绕过可执行/宏文档打开前确认；不改变返回与实际打开的路径（避免影响 subst、映射盘、符号链接），由服务端用 `realpath.native` 取真实长文件名并计算“字面路径或真实路径任一为可执行类型”的判断，真实路径取不到且文件名像 8.3 短名（含 `~数字`）时也必须确认；解析结果返回该判断与真实文件名，客户端据此弹确认并显示真实文件名，服务端打开时独立重算、不信客户端字段；UI 外部错误原因先经共享母版脱敏再截断，上限 1000 字并带 `…[truncated]` 截断标记，最终 toast/定位提示文案也有界。
 - 验收场景与真实宿主契约：
@@ -276,7 +276,7 @@
 
 ### REQ-13：派单 228-B 阶段二 同步 228-M 母版、PEM 私钥整块脱敏三出口回归与 487 向量契约更新
 - 状态：`active`
-- 后续母版说明：本条记录 228-M 当时的同步与 487 向量契约；228-M PEM 三出口回归仍由下方测试锁定并在 229-1 母版上继续通过，但当前母版与向量已升级为 229-1 的 560 条，现行契约见 REQ-14，历史计数原文保留。
+- 后续母版说明：本条记录 228-M 当时的同步与 487 向量契约；228-M PEM 三出口回归仍由下方测试锁定并在后续母版上继续通过。向量其后扩为 229-1 的 560 条并沿用至今；母版其后历经 229-1（`70c3f6ab…`）并现行为 R76 终审版（`8d87cd82…`，140098 字节），现行契约见 REQ-16，REQ-14 保留 229-1 时点原文，历史计数原文保留。
 - 来源：用户原始指令（2026-12-24 派单 228-B 阶段二；228-M 定稿母版与 `fix-228m/report-228m.md`，在本仓 228-B 阶段一已审核通过的工作树上普通提交推送 `origin dev`）。**不发版**：不改版本号/main/tag，不安装或重载插件，保持 `0.5.4` / `0.22.4`。
 - 原始需求：只对 `archived-session-cleanup,ctrl-click-explorer,paseo-mobile-file-open` 执行 `node scripts/sync-gates.mjs --apply --repos ...` 同步 228-M 母版，不改其他仓；更新受影响向量计数与文档；各仓补 PEM 私钥整块遮蔽回归；不削弱旧断言；CCE 本轮按派单只跑 typecheck、build:check、check-requirements、check-docs、check-log-sanitize、sync check 与受影响定向测试，全量 `npm test` 留待派单 229 整体重写后、发版前必跑。
 - 验收场景与真实宿主契约：
@@ -291,6 +291,7 @@
 
 ### REQ-14：同步 229-1 共享私有文本脱敏母版、闭集 `@` 整段遮蔽与 560 条向量契约
 - 状态：`active`
+- 后续母版说明：本条是 `2026-12-24` v0.5.5 发布时点同步 229-1 母版的历史记录，其中“最终母版 76101 字节、SHA-256 `70c3f6ab…`”只描述该时点，已不是现状。R76 终审母版同步并发布 v0.5.6（`2026-12-25`）后，现行母版为 140098 字节、SHA-256 `8d87cd82…`（见 REQ-16）；本条所述闭集 `@` 整段遮蔽、邮箱遮蔽恒开等隐私契约与 560 条向量（`dcb110af…`、189542 字节、`revision:"229-1"`）继续有效。本条验收与历史哈希原文保留。
 - 来源：用户 2026-12-24 放行“同步新脱敏母版 + 最终全量门禁 + 推送 `origin/dev`”——在 `paseo-plugins-repos` 仅对 `ctrl-click-explorer` 执行 `node scripts/sync-gates.mjs --apply --repos ctrl-click-explorer`；新母版与向量取自 `scripts/templates/private-text-redaction.ts`、`scripts/templates/path-redaction-vectors.json`，未修改 `scripts/` 或其他仓库。**不发版**：仅普通提交推 `origin/dev`，不改 `main`/tag、不改版本号（保持 `0.5.4` / SDK `0.22.4`）、不安装或重载插件。
 - 原始需求：精准同步 229-1 共享脱敏母版与共享向量；CCE 三个生产出口（`sanitizeUiError`、`sanitizeUiLogLine`、`sanitizeLogLine`）经新母版给出更强隐私默认行为；若旧测试期望与新母版契约冲突，按新契约更新期望，但严禁删减或弱化任何隐私 `mustNotContain`/片段零泄漏断言；同步需求档案，随后在最终内容上跑全套门禁与全量 `npm test`，正常提交并推送 `origin/dev`。
 - 验收场景与真实宿主契约：
@@ -318,6 +319,7 @@
 
 ### REQ-15：独立审查 234-R83 的五项修复与边界加固（`.pps`、ASCII-only 见证、最终母版、拒绝文案回归、策略文档切片）
 - 状态：`active`
+- 后续母版说明：本条是 `2026-12-24` 审查 234-R83 修复并随 v0.5.5 发布的历史记录，其中 M3 与交付记录所写“最终母版 76101 字节、SHA-256 `70c3f6ab…`”仅为当时时点；R76 终审同步并发布 v0.5.6 后现行母版为 140098 字节、SHA-256 `8d87cd82…`（见 REQ-16）。其余现行行为（`.pps` 默认确认、ASCII-only 见证、拒绝文案透明、策略文档切片等）不变，原文保留。
 - 来源：用户 2026-12-24 放行按 `artifacts/self-check-204/fix-229-4/review-r83-diff.md` 一轮集中先红后绿修复全部必修 4 项、修复引入 1 项，并补齐建议 S1/S2/S3；基线 `dev` `59fcda8`，版本保持 `0.5.4` / SDK `0.22.4`，不发版、不改 `main`/tag/版本号、不安装或重载插件，全部证据写仓库外 `artifacts/self-check-204/fix-229-4/cce-r2/`。
 - 原始需求：allowlist 只直开真正已知安全类型，旧式二进制/宏风险类型宁可确认；确认见证比较遵守 Windows ASCII 大小写约定，不能因 Unicode 兼容字符折叠把不同 NTFS 文件当作已确认目标或隐藏实际文件；共享脱敏母版必须与当前权威模板逐字节一致且包含最终截断加固；有效回归断言不得被削弱，文档测试必须只锁定现行策略段。
 - 验收场景与真实宿主契约：
@@ -349,6 +351,21 @@
   - `tests/ui-e2e/verify-ui.mjs` :: `R83 真实浏览器：.pps 确认框像素可见且取消零启动、接受只回传见证；字面 K.exe 指向 k.exe 时同时展示实际文件`
   - `tests/doc-structure.test.mjs` :: `220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change record live in their authoritative sections`
 
+### REQ-16：R76 终审共享脱敏母版同步与 v0.5.6 现行母版现状（补正 229-1 历史记录）
+
+- 状态：`active`
+- 来源：v0.5.6 发布内容与 `dev` 历史提交 `0056cbf`（同步 R76 终审母版 `8d87cd82…`）、`31ee73c`（v0.5.6 发布说明）、`aaa1ca8`（Release v0.5.6），并对照 `OVERVIEW.md` 的 `v0.5.6（2026-12-25）` 条目与仓库当前文件字节实测（`shared/private-text-redaction.ts` 与权威模板 `scripts/templates/private-text-redaction.ts` 逐字节一致，`package.json` 为 `0.5.6`）。
+- 原始需求：维护者与发版审计阅读本档案时，现行版本与共享脱敏母版现状必须与仓库实际字节及已发布 v0.5.6 一致；REQ-14、REQ-15 中 229-1 时点的旧母版哈希、字节数与当时验收原文保留为历史，不得再被表述为现状。
+- 验收场景与真实宿主契约：
+  1. **现行版本与母版**：清单 `package.json` 为 `0.5.6`（SDK 仍精确 `0.22.4`、Paseo 底线 `>=0.22.4`）；`shared/private-text-redaction.ts` 与权威模板逐字节一致，为 R76 终审母版：140098 字节、SHA-256 `8d87cd8229261e8ac6f418ca1302c677956d0cc1e108b0af4896ad2806face6a`，相对 229-1 终版修复 PIR JSON 转义 Windows 路径与 `PGPASSWORD=` 截断两处回归。`tests/fix229-1-redaction.test.mjs` 的母版哈希锁值由 `70c3f6ab…` 更新为 `8d87cd82…`，未删改或弱化任何隐私断言。
+  2. **向量夹具不变**：`tests/fixtures/path-redaction-vectors.json` 与模板逐字节一致，保持 `revision:"229-1"`、189542 字节、SHA-256 `dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d`、560 条向量；其中 `baseline.masterSha256`/`vectorCount` 仍记录历史基线 `13a1fb26…`/487 条，不代表现行母版。
+  3. **历史时点标注**：REQ-14、REQ-15 所载 229-1 最终母版 `70c3f6ab…`/76101 字节是 2026-12-24 v0.5.5 时点的历史事实，原文保留；现行 `8d87cd82…`/140098 字节与 v0.5.6 由本条及顶栏「最后更新」表述，REQ-10、REQ-11、REQ-13 的后续母版说明指向本条。本仓版本历史唯一来源为 `OVERVIEW.md`（无 `CHANGELOG.md`，不新建）。
+- 验证级别：`auto`
+- 自动化验证：
+  - `tests/fix229-1-redaction.test.mjs` :: `229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
+  - `tests/doc-structure.test.mjs` :: `220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change record live in their authoritative sections`
+
 ## 非目标与显式取舍
 
 - 仅 Windows 桌面本机守护接管；浏览器/手机端/非 Windows 不启用（OVERVIEW 明示）。
@@ -358,7 +375,7 @@
 - `confirmedTarget` 是确认框所见实际目标的防误点见证，不是服务端鉴权边界；服务端只做防误点复核，直接 RPC 调用方可自行解析并填写。
 - 确认之后同一路径的文件内容被替换或原地改写不拦截；直开文件不比较大小、修改时间、inode 或内容，正在写入的日志、源码等正常打开。`explorer.exe <path>` 最终解析的短暂窗口与客户端超时后服务端可能完成一次启动属已接受边界。
 - 用户已于 2026-12-24 决定直开策略为 allowlist：已知安全类型直接打开，其余一律先确认。该决定已生效并由 `ACTIVE_DIRECT_STRATEGY` 实现；策略集中在单一分类函数中，便于维护与审计，不改变解析、确认目标、协议或客户端。
-- 私有文本脱敏采用 229-1 共享母版的隐私默认：邮箱/`@` 遮蔽恒开，`redactEmails:false` 不再关闭；闭集 `@` 整段遮蔽优先于旧的“资源名、预发布版本或紧邻中文保持字面”取舍，合法 P2 包坐标是唯一按语法保留的例外。
+- 私有文本脱敏现行采用 R76 终审共享脱敏母版（`8d87cd82…`、140098 字节）的隐私默认（沿承 229-1）：邮箱/`@` 遮蔽恒开，`redactEmails:false` 不再关闭；闭集 `@` 整段遮蔽优先于旧的“资源名、预发布版本或紧邻中文保持字面”取舍，合法 P2 包坐标是唯一按语法保留的例外。
 
 ## 需求变更记录
 
