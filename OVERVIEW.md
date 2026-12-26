@@ -44,6 +44,12 @@
 
 ### Unreleased
 
+- **R139 r3 发版门禁高负载失败根治 + S-04 变异击杀（2026-12-26，父 `2cb9b4d` 上追加单笔提交，不改版本/不发版/不重载线上插件）**：
+  - **生产核查**：`server/fs-probe.ts` 的 `workers` 集合始终包含全部 starting/busy/idle helper，启动即计数且受 `maxConcurrency=4` 硬门约束，未发现任意时刻并发 >4。公司-pc 高负载实测的 5 个累计 helper 是高负载同步 `spawn` 拉长实际入队间隔后，第 5 个任务以较晚的自有 deadline 在首个槽位约 2000ms 释放时合法补位，并于约 4000ms 超时；累计数有界、tracked/alive 归零，不是 16 PID 级联。本轮仅增加只读诊断 `peakWorkers/totalSpawnedHelpers/exitedHelpers` 与父进程真实 exit 事件计数，未改调度或默认 4/2000ms/5000ms。
+  - **S-03 测试根治**：`tests/fix242-r139-r2-probe-pool.test.mjs` 的 N=16 回归改名 `R139 r3 S-03...`，以 5ms 持续快照采样 + 池高水位断言峰值恰为 4 且始终 ≤4；累计派生限制在 `[4,8]` 且 `<16`；以父进程实际 `exit` 事件 `exitedHelpers===totalSpawnedHelpers`、池跟踪/PID 列表归零证明无 live/warm 残留。移除 `derivedPids===4`、`requestEvents===4` 与裸 `process.kill(pid,0)` 残留探测，不再受 Windows 高负载时钟/PID 复用影响。
+  - **S-04 变异击杀**：新增 `tests/fix242-r139-r3-timeout-mutations.test.mjs`。M1 用 mock `setTimeout/Date` 冻结错开的近到期队列，槽满时入队新任务触发 `pump()`，断言两过期排队任务立即 `FS_PROBE_TIMEOUT` 且从未执行操作；M2 让真实 helper 冷启动必须等待测试释放文件、必然超过 500ms deadline，断言受控拒绝、starting helper 立即从池移除且父进程收到真实 exit 事件、无 warm 残留。临时注释 `pruneQueue()`（M1）与临时让 `expireTask()` 不销毁 starting worker（M2）分别使对应测试 exit1 红，源码均逐字节恢复后绿。
+  - 证据：`REQUIREMENTS.md` REQ-20、`logs/mutation-M1-killed.log`、`logs/mutation-M2-killed.log`、`logs/*-r3.log`，详版 `report-242-CCE-r139-r3.md`（均不入 Git）。
+
 - **R139 r2 跨机审查打回集中返工（2026-12-26，父 `f1fcd58` 上追加单笔提交，不发版/不重载线上插件）**：
   - **Y-01 探测池硬不变量**：`server/fs-probe.ts` 以 `starting/busy/idle/exited/destroyed` 相位跟踪 helper；启动即绑定 Task 并计入 `workers`，任意时刻 `starting+busy+idle <= maxConcurrency`。`pump()` 在派发前先清理 settled/过期队列并为冷启动保留预算，`expireTask` 立即强杀绑定中的 starting/busy helper，迟到/无任务 `ready` 直接销毁而非放入 idle；只有实际完成请求的健康 worker 才可进入 idle。N=16（生产默认 4/2000ms/5000ms）同刻挂起回归在 r1 红基线实测派生 16 个 PID、仅 4 个收到请求、1200ms 后仍跟踪且 OS 存活 12 个 warm helper；r2 修复后仅派生/使用 4 个初始 helper，超时后 tracked/alive 均为空。
   - **S-01 冷启动稳健性**：真实挂起 helper 强杀/换新回归 `tests/fix242-r139-c2-fs-probe.test.mjs` 的截止由 500ms 提高到 5000ms（10 倍裕量），helper 启动即记 PID、收到 IPC 才记 `last-request.txt`，确认先真实到达请求再超时强杀，后续请求由新 PID 服务，消除高负载偶发误红；生产硬截止仍为 2000ms。

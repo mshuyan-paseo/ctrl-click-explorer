@@ -52,8 +52,16 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
   assert.ok(
-    changeLog.slice(firstRecord).startsWith("- `2026-12-26`（R139 r2 / 跨机独立审查 `242-CCE-r139-rev` 打回集中返工"),
-    "the newest record is the R139 r2 review-rework entry",
+    changeLog.slice(firstRecord).startsWith("- `2026-12-26`（R139 r3 发版门禁高负载失败根治 + S-04 M1/M2 变异击杀"),
+    "the newest record is the R139 r3 high-load S-03/S-04 entry",
+  );
+  assert.ok(
+    changeLog.indexOf("R139 r3 发版门禁高负载失败根治") < changeLog.indexOf("R139 r2 / 跨机独立审查"),
+    "the R139 r3 record is listed before the retained r2 rework record",
+  );
+  assert.ok(
+    changeLog.indexOf("R139 r2 / 跨机独立审查") < changeLog.indexOf("R139 / 242 轮全量深审"),
+    "the R139 r2 rework record is listed before the retained r1 five-item fix record",
   );
   assert.ok(
     changeLog.indexOf("R139 r2 / 跨机独立审查") < changeLog.indexOf("R139 / 242 轮全量深审"),

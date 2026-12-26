@@ -64,6 +64,12 @@ export type FsProbePoolSnapshot = {
   busyWorkers: number;
   idleWorkers: number;
   totalWorkers: number;
+  /** High-water mark of tracked starting+busy+idle helpers; must never exceed maxConcurrency. */
+  peakWorkers: number;
+  /** Cumulative successful spawn attempts on this pool instance (diagnostics/test observability). */
+  totalSpawnedHelpers: number;
+  /** Child-process exit events observed by the parent, including killed/timed-out helpers. */
+  exitedHelpers: number;
   workerPids: number[];
   disposed: boolean;
 };
@@ -185,6 +191,9 @@ export class BoundedFsProbe {
   private disposed = false;
   private sequence = 0;
   private pumping = false;
+  private peakWorkers = 0;
+  private totalSpawnedHelpers = 0;
+  private exitedHelpers = 0;
 
   constructor(options: FsProbeOptions = {}) {
     this.maxConcurrency = clampInteger(options.maxConcurrency, DEFAULT_FS_PROBE_CONCURRENCY, 1);
@@ -229,6 +238,9 @@ export class BoundedFsProbe {
       busyWorkers,
       idleWorkers,
       totalWorkers: this.workers.size,
+      peakWorkers: this.peakWorkers,
+      totalSpawnedHelpers: this.totalSpawnedHelpers,
+      exitedHelpers: this.exitedHelpers,
       workerPids: this.getWorkerPids(),
       disposed: this.disposed,
     };
@@ -296,6 +308,13 @@ export class BoundedFsProbe {
    * Dispatch live queued work. Expired tasks are settled BEFORE looking at
    * helper capacity, so a timeout cascade cannot spawn workers for work that
    * has already reached its own deadline.
+   *
+   * S-03 note: deadlines are stamped when each task is actually enqueued. A
+   * slow synchronous spawn can therefore make later caller invocations receive
+   * later deadlines; when an earlier slot frees, a queued task that still owns
+   * enough of its own budget (>= the cold-start reserve) may legitimately use
+   * it as a bounded second wave. That keeps usable concurrency <= the ceiling
+   * without treating a task that had not been enqueued yet as already expired.
    */
   private pump(): void {
     if (this.disposed || this.pumping) return;
@@ -424,6 +443,8 @@ export class BoundedFsProbe {
     const worker: Worker = { child, phase: "starting", task };
     task.worker = worker;
     this.workers.add(worker);
+    this.totalSpawnedHelpers += 1;
+    this.peakWorkers = Math.max(this.peakWorkers, this.workers.size);
     this.refWorker(worker, true);
     child.on("message", (message: unknown) => this.handleMessage(worker, message as Reply));
     child.once("error", (error) => this.handleChildError(worker, error));
@@ -561,6 +582,8 @@ export class BoundedFsProbe {
   }
 
   private handleChildExit(worker: Worker, code: number | null, signal: NodeJS.Signals | null): void {
+    // Record every actual OS exit event, including helpers we killed on timeout.
+    this.exitedHelpers += 1;
     if (worker.phase === "destroyed" || worker.phase === "exited") return;
     worker.phase = "exited";
     this.clearIdleTimer(worker);
