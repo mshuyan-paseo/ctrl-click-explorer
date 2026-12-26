@@ -4,6 +4,7 @@ import { openLocalPath } from "./shared/open-path.ts";
 import { desktopDiagnosticRpc } from "./shared/diagnostic.ts";
 import { captureTarget } from "./server/local-path.ts";
 import { openLocalPath as openPathWithDefaultApp } from "./server/open-path.ts";
+import { disposeDefaultFsProbe } from "./server/fs-probe.ts";
 import { pathMappingSettings, pathMappingsWatch, type PathMapping } from "./shared/path-mapping.ts";
 import { sanitizeLogLine } from "./server/log-sanitize.ts";
 
@@ -55,7 +56,11 @@ export default function contribute(server: PluginServerContext) {
     }).catch((error: Error) => console.warn(sanitizeLogLine(`[path-mappings] read/push fail :: ${error.message}`)));
     return stop;
   });
-  return () => {};
+  // R139 r2 / S-02: the host invokes this cleanup on plugin unload. Explicitly
+  // dispose the helper-process pool here instead of relying only on process exit.
+  return () => {
+    disposeDefaultFsProbe();
+  };
 }
 
 function traceErrors<I extends { path: string }, T>(label: string, run: (input: I) => Promise<T>) {

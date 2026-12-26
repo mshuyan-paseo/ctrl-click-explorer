@@ -44,6 +44,12 @@
 
 ### Unreleased（功能分支 `feat/r139-242-audit-fixes`，版本保持 0.5.7，未发版）
 
+- **R139 r2 跨机审查打回集中返工（2026-12-26，父 `f1fcd58` 上追加单笔提交，不发版/不重载线上插件）**：
+  - **Y-01 探测池硬不变量**：`server/fs-probe.ts` 以 `starting/busy/idle/exited/destroyed` 相位跟踪 helper；启动即绑定 Task 并计入 `workers`，任意时刻 `starting+busy+idle <= maxConcurrency`。`pump()` 在派发前先清理 settled/过期队列并为冷启动保留预算，`expireTask` 立即强杀绑定中的 starting/busy helper，迟到/无任务 `ready` 直接销毁而非放入 idle；只有实际完成请求的健康 worker 才可进入 idle。N=16（生产默认 4/2000ms/5000ms）同刻挂起回归在 r1 红基线实测派生 16 个 PID、仅 4 个收到请求、1200ms 后仍跟踪且 OS 存活 12 个 warm helper；r2 修复后仅派生/使用 4 个初始 helper，超时后 tracked/alive 均为空。
+  - **S-01 冷启动稳健性**：真实挂起 helper 强杀/换新回归 `tests/fix242-r139-c2-fs-probe.test.mjs` 的截止由 500ms 提高到 5000ms（10 倍裕量），helper 启动即记 PID、收到 IPC 才记 `last-request.txt`，确认先真实到达请求再超时强杀，后续请求由新 PID 服务，消除高负载偶发误红；生产硬截止仍为 2000ms。
+  - **S-02 卸载显式 dispose**：`index.server.ts` 返回的 cleanup 显式调用 `disposeDefaultFsProbe()`；新增 `isDisposed()`、`getPoolSnapshot()` 与可重建单例，回归用真实 helper 预热后清理并断言默认池销毁、warm PID 退出、后续 get 得到未 dispose 新池。`tests/fix242-r139-c2-fs-bounds.test.mjs` 饱和恢复用例按每任务自有 deadline 语义给健康排队请求保留足够预算，仍验证槽位释放后可成功。
+  - 证据：`tests/fix242-r139-r2-probe-pool.test.mjs`、更新后的 `tests/fix242-r139-c2-fs-probe.test.mjs`；红/绿日志 `artifacts/work-242-cce-r139/logs/red-baseline-r2.log`、`targeted-r2-green.log`，详版 `report-242-CCE-r139-r2.md`（均不入 Git）。
+
 - **R139 / 242 轮全量深审五项根治（2026-12-26，仅功能分支提交，不安装/不重载线上插件）**：
   - **C1 直链打开失败保留字面目标路径**：`client/gesture.ts` 的失败通知拆为固定标题、独立 `目标路径：` 行（260 字符保头尾预算，原样不送外部原因脱敏器）、仅脱敏后的外部 `reason` 与映射 `origin`（打开失败上限 560 字符）；直链/映射/极端超长路径总长均 ≤1000，外部原因中的其他路径、邮箱、`PGPASSWORD`、Bearer 等凭据仍零回显。新增 `tests/fix242-r139-c1-open-failure.test.mjs` 3 条覆盖直链混合、极端冗长与映射场景；`tests/redaction-regression.test.mjs` D144-CE-03 适配目标行可见并保留外部零泄漏断言。
   - **C2 服务端 `stat`/`realpath` 有界隔离**：新增 `server/fs-probe.ts`，默认最多 4 个独立可终止 helper 子进程并发、同一规范化路径在途 singleflight、从入队起 2000ms 硬截止（`FS_PROBE_TIMEOUT`），超时杀挂起子进程并释放槽位，空闲回收且父退出清理；`server/local-path.ts`/`server/open-path.ts` 接入，realpath 超时不再静默降级为 null，open 超时零启动，非超时 realpath 失败仍按原策略确认。新增 `tests/fix242-r139-c2-fs-bounds.test.mjs` 7 条与 `tests/fix242-r139-c2-fs-probe.test.mjs` 1 条（真实挂起 helper 进程强杀、下一请求换新进程）。

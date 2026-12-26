@@ -121,7 +121,11 @@ test("R139 C2: stat concurrency never exceeds the configured bound under a burst
 test("R139 C2: saturated hanging stat calls time out, free their slots, and do not starve a healthy local path", async () => {
   const startedPaths = [];
   const deps = {
-    timeoutMs: 150,
+    // R139 r2: every queued task keeps its own enqueue-time deadline. Give the
+    // healthy request a generous slice of its own budget after the earlier
+    // hung tasks expire, so the assertion is about slot recovery rather than a
+    // 5ms timer race under a loaded full-suite run.
+    timeoutMs: 800,
     maxConcurrency: 2,
     stat: (path) => {
       startedPaths.push(path);
@@ -131,7 +135,7 @@ test("R139 C2: saturated hanging stat calls time out, free their slots, and do n
   };
   const stuckPaths = Array.from({ length: 6 }, (_, index) => `C:\\work\\r139-stuck-${index}`);
   const stuck = stuckPaths.map((path) => captureTarget({ path }, deps));
-  await delay(5);
+  await delay(300);
   const healthyStartedAt = Date.now();
   const healthy = captureTarget({ path: "C:\\work\\r139-healthy-local" }, deps);
   const settled = await Promise.allSettled(stuck);
