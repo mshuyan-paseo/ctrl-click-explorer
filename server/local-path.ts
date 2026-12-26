@@ -1,7 +1,12 @@
-import { realpath } from "node:fs";
-import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
 import { classifyTarget, type TargetDecision, type TargetReason } from "./target-policy.ts";
+import {
+  BoundedFsProbe,
+  getDefaultFsProbe,
+  isFsProbeTimeoutError,
+  type FsProbeOperations,
+  type ProbeStatInfo,
+} from "./fs-probe.ts";
 
 /**
  * Unified ADS contract (A3-4.1), enforced independently of the client: the
@@ -48,6 +53,14 @@ function stripTrailingSeparators(path: string): string {
 export interface CaptureDeps {
   /** Injectable realpath.native implementation for deterministic tests; defaults to Node's native one. */
   realpathNative?: (path: string) => Promise<string>;
+  /** Test seam: inject stat through the same bounded scheduler without touching the real disk. */
+  stat?: (path: string) => Promise<ProbeStatInfo>;
+  /** Test seam: share one bounded probe across calls (production uses the process-wide default probe). */
+  probe?: Pick<BoundedFsProbe, "stat" | "realpath">;
+  /** Test seam: override the production probe deadline (queue wait + startup + operation). */
+  timeoutMs?: number;
+  /** Test seam: override the production probe concurrency ceiling. */
+  maxConcurrency?: number;
 }
 
 export type MissingTarget = { exists: false; path: string; code: string };
@@ -61,13 +74,27 @@ export type ResolvedTarget = {
   reason: TargetReason;
 };
 
-function nativeRealpath(path: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    realpath.native(path, (error, resolved) => {
-      if (error) reject(error);
-      else resolve(resolved);
-    });
-  });
+/**
+ * R139 / C2: production probes use the process-wide bounded helper-process pool.
+ * Injected test seams share one scheduler per deps object so single-flight and
+ * ceilings behave the same way without spawning helpers in deterministic tests.
+ */
+const injectedProbes = new WeakMap<object, BoundedFsProbe>();
+
+function probeForDeps(deps: CaptureDeps): Pick<BoundedFsProbe, "stat" | "realpath"> {
+  if (deps.probe) return deps.probe;
+  if (deps.stat === undefined && deps.realpathNative === undefined && deps.timeoutMs === undefined && deps.maxConcurrency === undefined) {
+    return getDefaultFsProbe();
+  }
+  let probe = injectedProbes.get(deps);
+  if (!probe) {
+    const operations: Partial<FsProbeOperations> = {};
+    if (deps.stat) operations.stat = deps.stat;
+    if (deps.realpathNative) operations.realpath = deps.realpathNative;
+    probe = new BoundedFsProbe({ maxConcurrency: deps.maxConcurrency, timeoutMs: deps.timeoutMs, operations });
+    injectedProbes.set(deps, probe);
+  }
+  return probe;
 }
 
 /** `realpath.native` may return an extended-length path; strip it only for display/comparison, never for opening. */
@@ -81,14 +108,21 @@ function displayRealPath(path: string): string {
  * The single server-side target resolution: one stat, one optional realpath.native
  * for files, then the single classifyTarget decision. No retries, no stability
  * window, no size/mtime comparison: files being written resolve normally.
+ *
+ * R139 / C2: both calls go through the bounded, single-flight, child-isolated
+ * fs probe. A probe deadline rejects with `FS_PROBE_TIMEOUT` ("文件系统探测超时")
+ * instead of hanging a request or pinning a daemon libuv thread. Other realpath
+ * failures keep the historical fail-closed `realPath:null` degradation.
  */
 export async function captureTarget({ path }: { path: string }, deps: CaptureDeps = {}): Promise<MissingTarget | ResolvedTarget> {
   const normalized = normalizeAndValidatePath(path);
   const openPath = stripTrailingSeparators(normalized);
+  const probe = probeForDeps(deps);
   let info;
   try {
-    info = await stat(openPath);
+    info = await probe.stat(openPath);
   } catch (error) {
+    if (isFsProbeTimeoutError(error)) throw error;
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     if (code === "ENOENT" || code === "ENOTDIR") return { exists: false, path: openPath, code };
     const reason = (error as Error | undefined)?.message;
@@ -100,9 +134,10 @@ export async function captureTarget({ path }: { path: string }, deps: CaptureDep
   let realPath: string | null = null;
   if (kind === "file") {
     try {
-      const resolved = await (deps.realpathNative ?? nativeRealpath)(openPath);
+      const resolved = await probe.realpath(openPath);
       if (typeof resolved === "string" && resolved.length > 0) realPath = displayRealPath(resolved);
-    } catch {
+    } catch (error) {
+      if (isFsProbeTimeoutError(error)) throw error;
       realPath = null;
     }
   }

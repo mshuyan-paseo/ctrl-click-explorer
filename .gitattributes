@@ -1,0 +1,3 @@
+# Keep every text file LF in both the index and working tree on all platforms.
+# text=auto leaves files Git detects as binary byte-for-byte untouched.
+* text=auto eol=lf

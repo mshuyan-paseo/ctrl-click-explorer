@@ -1,11 +1,21 @@
 /**
- * verify:ui — ctrl-click-explorer real-browser E2E gate (dispatch 82-B2, G5).
+ * verify:ui — ctrl-click-explorer real-browser E2E gate (dispatch 82-B2, G5; R139/C3).
  *
- * Bundles the REAL plugin client entry with esbuild (SDK aliased to faithful DOM
- * host doubles), serves it locally, drives a real headless browser (playwright-core,
- * system Edge fallback) with TRUSTED clicks, and asserts real layout pixels.
- * No daemon, no plugin install/reload: the gesture runs exactly as in the app
- * (capture-phase document listener from client/gesture.ts + client/web.ts).
+ * COVERAGE BOUNDARY — what is real and what is a host double:
+ *  - REAL in this gate: esbuild bundles the production plugin client entry
+ *    (`index.client.ts`, `client/gesture.ts`, `client/web.ts`, `client/toast.tsx`,
+ *    `client/settings.tsx`); a real headless Chromium/Edge browser renders the DOM,
+ *    lays out pixels, and dispatches trusted mouse/touch clicks through the capture
+ *    listener. The desktop viewport is 1200x900; a separate 390x844 touch context
+ *    emulates `(pointer: coarse)` and taps real controls.
+ *  - HOST DOUBLES, not the Paseo app: `@getpaseo/plugin` / `/client` / `/client/ui`
+ *    are aliased to `tests/ui-e2e/host-dom.tsx`; the PageLayout/SettingsCard/toast/
+ *    dialog DOM, the `window.paseoDesktop` bridge and all RPC servers are local
+ *    fixtures. There is no Paseo daemon/Electron process, no plugin install or
+ *    reload, no real host CSS/slot implementation, and no real explorer.exe /
+ *    rundll32 launch. This gate proves plugin behaviour against the recorded host
+ *    contract; real Paseo host layout/window chrome and real OS opening remain
+ *    manual/real-host checks. Coarse-pointer emulation is not physical touch hardware.
  */
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
@@ -33,7 +43,7 @@ const bundle = await build({
   }],
 });
 
-const html = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;font:14px system-ui;background:#f5f5f6;color:#222}a{color:#1a6fb0}</style></head><body><div id="root"></div><script>${bundle.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script></body></html>`;
+const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;font:14px system-ui;background:#f5f5f6;color:#222}a{color:#1a6fb0}</style></head><body><div id="root"></div><script>${bundle.outputFiles[0].text.replaceAll('</script', '<\\/script')}</script></body></html>`;
 const server = createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.end(html);
@@ -569,11 +579,113 @@ try {
     assert.equal(handed.isTrusted, true);
   });
 
+  await test('R139 C3 窄屏触控边界：390px coarse pointer 下触摸点按打开，失败通知条保留字面目标并限制在视口内', async () => {
+    // This is a real browser touch-emulation smoke check against the same local
+    // host doubles described at the top of this file; it is not a physical mobile
+    // device or the installed Paseo app. It verifies the production capture-phase
+    // click listener accepts a browser-generated trusted tap, and that the mounted
+    // toast double keeps C1's literal target readable at a narrow viewport.
+    const touchContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      screen: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+    });
+    const touchPage = await touchContext.newPage();
+    touchPage.setDefaultTimeout(8000);
+    touchPage.on('pageerror', (error) => pageErrors.push(error.stack ?? error.message));
+    touchPage.on('console', (msg) => { if (msg.type() === 'error') pageErrors.push(msg.text()); });
+    try {
+      await touchPage.goto(url);
+      await touchPage.waitForSelector('article[data-message-id="m1"] a');
+      await touchPage.waitForFunction(() => window.fixture.pills.size > 0 && window.fixture.screens.size > 0);
+      const geometry = await touchPage.evaluate(() => ({
+        innerWidth: window.innerWidth,
+        clientWidth: document.documentElement.clientWidth,
+        coarse: window.matchMedia('(pointer: coarse)').matches,
+        touchPoints: navigator.maxTouchPoints,
+      }));
+      assert.deepEqual(
+        { innerWidth: geometry.innerWidth, clientWidth: geometry.clientWidth, coarse: geometry.coarse },
+        { innerWidth: 390, clientWidth: 390, coarse: true },
+        `narrow viewport + coarse pointer emulation must be active: ${JSON.stringify(geometry)}`,
+      );
+      assert.ok(geometry.touchPoints > 0, `touch points advertised: ${JSON.stringify(geometry)}`);
+
+      const touchLink = touchPage.locator('article[data-message-id="m1"] a[href="C:/work/报告 最终版.pdf"]');
+      const touchRect = await touchLink.boundingBox();
+      assert.ok(touchRect && touchRect.width > 0 && touchRect.height > 0, `touch target has real pixels: ${JSON.stringify(touchRect)}`);
+      await touchLink.tap();
+      await touchPage.waitForFunction(() => window.fixture.opens.length === 1);
+      const opened = await touchPage.evaluate(() => ({
+        opens: window.fixture.opens,
+        hostClicks: window.fixture.hostClicks,
+      }));
+      assert.deepEqual(opened.opens, [{ path: 'C:\\work\\报告 最终版.pdf' }], 'trusted touch tap opens the clicked local path once');
+      assert.equal(opened.hostClicks.filter((click) => click.href === 'C:/work/报告 最终版.pdf').length, 0, 'touch takeover stops the host handler');
+
+      await touchPage.evaluate(() => {
+        const target = "C:\\Users\\O'Brien\\Private Docs\\窄屏 年度报告.pdf";
+        window.fixture.setResolve((path) => ({
+          exists: true, path: target, directory: "C:\\Users\\O'Brien\\Private Docs", kind: 'file', realPath: target, decision: 'direct', reason: 'known-inert',
+        }));
+        window.fixture.setOpen(async () => {
+          throw new Error('启动失败：failed to open C:\\Program Files (x86)\\Vendor Secret\\bin\\runner.exe; contact leaked.narrow@example.invalid; PGPASSWORD=syntheticNarrowPASS789 denied');
+        });
+        const anchor = document.createElement('a');
+        anchor.id = 'narrow-open-failure-r139';
+        anchor.setAttribute('href', 'C:/Users/O\'Brien/Private%20Docs/%E7%AA%84%E5%B1%8F%20%E5%B9%B4%E5%BA%A6%E6%8A%A5%E5%91%8A.pdf');
+        anchor.textContent = '窄屏失败夹具';
+        const p = document.createElement('p');
+        p.appendChild(anchor);
+        document.querySelector('article[data-message-id="m1"]').appendChild(p);
+      });
+      await touchPage.locator('#narrow-open-failure-r139').tap();
+      await touchPage.waitForFunction(() => window.fixture.toasts.some((toast) => toast.message.startsWith('无法用系统默认程序打开\n')));
+      const toast = await touchPage.evaluate(() => {
+        const el = [...document.querySelectorAll('[data-toast-host] [role="alert"]')].find((node) => node.textContent.startsWith('无法用系统默认程序打开\n'));
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return {
+          text: el.textContent,
+          top: rect.top,
+          left: rect.left,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        };
+      });
+      assert.ok(toast && toast.width > 0 && toast.height > 0, `failure toast has real pixels at 390px: ${JSON.stringify(toast)}`);
+      assert.ok(toast.left >= 0 && toast.right <= toast.viewportWidth + 0.5, `toast stays horizontally inside the 390px viewport: ${JSON.stringify(toast)}`);
+      assert.ok(toast.top >= 0 && toast.bottom <= toast.viewportHeight + 0.5, `toast stays vertically visible: ${JSON.stringify(toast)}`);
+      assert.ok(toast.scrollWidth <= toast.clientWidth + 1, `long narrow-screen toast wraps without horizontal clipping: ${JSON.stringify(toast)}`);
+      const literalTarget = "C:\\Users\\O'Brien\\Private Docs\\窄屏 年度报告.pdf";
+      assert.ok(toast.text.startsWith('无法用系统默认程序打开\n目标路径：'), `fixed title and dedicated target line kept on narrow screen: ${toast.text.slice(0, 80)}`);
+      assert.ok(toast.text.includes(`目标路径：${literalTarget}\n`), `literal target stays complete in the narrow toast: ${toast.text}`);
+      assert.ok(toast.text.length <= 1000, `narrow toast remains bounded <=1000, got ${toast.text.length}`);
+      for (const marker of ['启动失败', '[路径已隐藏]', '[邮箱已隐藏]', 'PGPASSWORD=[REDACTED]', 'denied']) {
+        assert.ok(toast.text.includes(marker), `narrow toast keeps/redacts external reason marker ${marker}: ${toast.text}`);
+      }
+      for (const secret of ['Program Files', 'Vendor Secret', 'runner.exe', 'leaked.narrow@example.invalid', 'syntheticNarrowPASS789']) {
+        assert.ok(!toast.text.includes(secret), `narrow toast must not leak external secret ${secret}: ${toast.text}`);
+      }
+    } finally {
+      await touchPage.close().catch(() => {});
+      await touchContext.close().catch(() => {});
+    }
+  });
+
   await test('全程零页面错误', async () => {
     assert.deepEqual(pageErrors, []);
   });
 
-  console.log(`[verify:ui] ctrl-click-explorer ${count}/${count} checks PASS (real browser, trusted clicks, pixel assertions)`);
+  console.log(`[verify:ui] ctrl-click-explorer ${count}/${count} checks PASS (real headless browser + trusted clicks/taps + pixel assertions; Paseo host DOM, desktop bridge, RPC and toast/dialog hosts are local doubles — not the installed Paseo app or real OS launch)`);
 } catch (error) {
   console.error(`[verify:ui] FAIL after ${count} checks: ${error?.stack ?? error}`);
   process.exitCode = 1;

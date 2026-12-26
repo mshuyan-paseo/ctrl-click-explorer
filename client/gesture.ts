@@ -127,21 +127,31 @@ export const NOT_READY_REPORT_ROUNDS = 3;
 export const DEFAULT_MESSAGE_LINK_SELECTOR = '[data-message-id]';
 
 /**
- * 228-B / CCE-F3: user notices are assembled by priority, never by cutting the
- * final string from the head:
+ * 228-B / CCE-F3 + R139 / C1: user notices are assembled by priority from
+ * separate sections, never by cutting or re-redacting the final string:
  *  - the fixed Chinese title/prefix is always shown in full;
+ *  - the clicked literal `targetPath` is raw functional context with its own
+ *    explicit character budget (`UI_OPEN_FAILURE_TARGET_MAX_CHARS`). It is never
+ *    sent through the external-reason sanitizer, which would swallow local paths
+ *    containing spaces/apostrophes/@ and make a direct-link failure unreadable;
+ *    only extreme targets are middle-elided (identifying head + filename tail);
  *  - the mapping `origin` (the user's own clicked Linux path, its mapped
  *    Windows path and the "adjust the mapping" guidance) is raw functional
  *    context and is reserved BEFORE the external reason. Ordinary paths keep
  *    the origin whole; only extreme paths are bounded separately (middle
  *    elision keeps the identifying head AND the file-name tail of each path);
- *  - the remaining character budget is handed to `sanitizeUiError(reason,
- *    budget)`, which always redacts first and truncates last within budget.
- * The final assembled notice is therefore strictly <= 1000 chars.
+ *  - only the external `reason` is handed to `sanitizeUiError(reason, budget)`,
+ *    which always redacts credentials/emails/foreign paths first and truncates
+ *    last inside the remaining budget.
+ * The final assembled notice is therefore strictly <= 1000 chars, and a direct
+ * link always retains its own target even when the OS error is redacted.
  */
 const UI_PATH_TRUNCATION_MARKER = '…[truncated]';
 const UI_MAX_ORIGIN_CHARS = 700;
+const UI_OPEN_FAILURE_TARGET_MAX_CHARS = 260;
+const UI_OPEN_FAILURE_ORIGIN_MAX_CHARS = 560;
 const UI_OPEN_FAILURE_TITLE_LINE = '无法用系统默认程序打开\n';
+const UI_OPEN_FAILURE_TARGET_PREFIX = '目标路径：';
 const UI_LOCATE_FAILURE_TITLE_LINE = '无法在文件管理器中定位\n';
 const UI_LOCATE_FAILURE_DETAIL_PREFIX = '目录或文件不存在，或无法访问（';
 const UI_MAPPING_ORIGIN_PREFIX = '\n\n链接中的 Linux 路径 ';
@@ -194,12 +204,16 @@ function boundMappingOrigin(linuxPath: string, mappedPath: string, maxChars: num
   return origin.length <= maxChars ? origin : boundUiText(origin, maxChars);
 }
 
-/** Fixed title + sanitized external reason (within remaining budget) + full/reserved mapping origin. */
+/**
+ * Fixed title + bounded raw literal target + redacted external reason +
+ * reserved mapping origin. Only `reason` ever reaches the sanitizer.
+ */
 function buildOpenFailureNotice(reason: string, targetPath: string, linuxPath: string | null): string {
-  const origin = linuxPath ? boundMappingOrigin(linuxPath, targetPath) : '';
-  const reasonBudget = Math.max(0, MAX_UI_MESSAGE_CHARS - UI_OPEN_FAILURE_TITLE_LINE.length - origin.length);
+  const targetLine = `${UI_OPEN_FAILURE_TARGET_PREFIX}${boundPathMiddle(targetPath, UI_OPEN_FAILURE_TARGET_MAX_CHARS)}\n`;
+  const origin = linuxPath ? boundMappingOrigin(linuxPath, targetPath, UI_OPEN_FAILURE_ORIGIN_MAX_CHARS) : '';
+  const reasonBudget = Math.max(0, MAX_UI_MESSAGE_CHARS - UI_OPEN_FAILURE_TITLE_LINE.length - targetLine.length - origin.length);
   const reasonText = sanitizeUiError(reason, reasonBudget);
-  return boundUiText(`${UI_OPEN_FAILURE_TITLE_LINE}${reasonText}${origin}`, MAX_UI_MESSAGE_CHARS);
+  return boundUiText(`${UI_OPEN_FAILURE_TITLE_LINE}${targetLine}${reasonText}${origin}`, MAX_UI_MESSAGE_CHARS);
 }
 
 /** Ctrl+click missing target: fixed title/code + bounded functional target path + reserved mapping origin. */
@@ -572,12 +586,13 @@ export function installClickExplorer(actions: ClickExplorerActions, surface: Sur
         operation.live = false;
         if (!active) return;
         const reason = error instanceof Error ? error.message : String(error);
-        // D146-N ruling: only the EXTERNAL error reason goes through the
-        // sanitizer. The user's clicked Linux path and its mapped Windows path in
-        // `origin` are visible functional context and must reach the toast raw.
-        // 228-B / CCE-F3: reserve the fixed title and the complete origin first;
-        // the external reason is redacted-then-truncated inside its own remaining
-        // budget, so a verbose error can never squeeze the mapped paths out.
+        // D146-N ruling + R139 / C1: only the EXTERNAL error reason goes through
+        // the sanitizer. The clicked literal `target.path` has its own raw,
+        // bounded target line (direct links have no mapping origin), and a
+        // mapped link's Linux/Windows pair stays in `origin`. Title, target and
+        // origin are reserved first; the external reason is redacted-then-
+        // truncated inside the remaining budget, so a verbose/credentialed OS
+        // error can never erase the path the user clicked.
         showError(buildOpenFailureNotice(reason, target.path, target.linuxPath));
       } finally { busy = false; inFlight = null; }
     })();

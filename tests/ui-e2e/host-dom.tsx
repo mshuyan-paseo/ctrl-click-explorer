@@ -85,10 +85,10 @@ export function useToast() { return toastApi; }
 export function ToastHost() {
   const toasts = useSyncExternalStore(fixture.toastEmitter.subscribe, () => fixture.toasts);
   return (
-    <div data-toast-host style={{ position: "fixed", right: 16, bottom: 16, display: "flex", flexDirection: "column", gap: 8, zIndex: 900 }}>
+    <div data-toast-host style={{ position: "fixed", right: 16, bottom: 16, left: 16, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 8, zIndex: 900, pointerEvents: "none" }}>
       {toasts.map((toast) => (
         <div key={toast.id} role="alert" data-toast-variant={toast.variant}
-          style={{ maxWidth: 420, padding: "10px 14px", borderRadius: 8, backgroundColor: toast.variant === "error" ? "#fdecea" : "#e8f5e9", color: "#222", border: "1px solid #ccc", whiteSpace: "pre-wrap" }}>
+          style={{ boxSizing: "border-box", minWidth: 0, maxWidth: "min(420px, 100%)", padding: "10px 14px", borderRadius: 8, backgroundColor: toast.variant === "error" ? "#fdecea" : "#e8f5e9", color: "#222", border: "1px solid #ccc", whiteSpace: "pre-wrap", overflowWrap: "anywhere", wordBreak: "break-word" }}>
           {toast.message}
         </div>
       ))}

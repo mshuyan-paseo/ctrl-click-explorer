@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { win32 } from "node:path";
-import { captureTarget } from "./local-path.ts";
+import { captureTarget, type CaptureDeps } from "./local-path.ts";
 import {
   OPEN_NEEDS_CONFIRM,
   OPEN_REFRESH_REQUIRED,
@@ -17,6 +17,11 @@ export type OpenDeps = {
   launch: (path: string, kind: "file" | "directory") => Promise<void>;
   /** Injectable realpath.native for deterministic tests; production uses Node's native one. */
   realpathNative?: (path: string) => Promise<string>;
+  /** R139 / C2 bounded-probe seams shared with captureTarget; production leaves them unset. */
+  stat?: CaptureDeps["stat"];
+  probe?: CaptureDeps["probe"];
+  timeoutMs?: CaptureDeps["timeoutMs"];
+  maxConcurrency?: CaptureDeps["maxConcurrency"];
 };
 
 export type OpenLocalPathInput = {
@@ -67,11 +72,20 @@ async function launchWithShell(path: string, kind: "file" | "directory"): Promis
 }
 
 /**
- * Stateless open: re-resolve and re-classify every call. Direct targets open immediately (no size/mtime checks).
- * Confirm targets require confirmedTarget to equal the fresh actual target under Windows path rules; only fresh.path launches.
+ * Stateless open: re-resolve and re-classify every call through the same bounded,
+ * single-flight, helper-isolated fs probe as resolve. A timed-out stat/realpath
+ * rejects before launch. Direct targets open immediately (no size/mtime checks).
+ * Confirm targets require confirmedTarget to equal the fresh actual target under
+ * Windows path rules; only fresh.path launches.
  */
 export async function openLocalPathWithDeps(input: OpenLocalPathInput, deps: OpenDeps) {
-  const fresh = await captureTarget({ path: input.path }, { realpathNative: deps.realpathNative });
+  const fresh = await captureTarget({ path: input.path }, {
+    ...(deps.realpathNative ? { realpathNative: deps.realpathNative } : {}),
+    ...(deps.stat ? { stat: deps.stat } : {}),
+    ...(deps.probe ? { probe: deps.probe } : {}),
+    ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+    ...(deps.maxConcurrency !== undefined ? { maxConcurrency: deps.maxConcurrency } : {}),
+  });
   if (!fresh.exists) throw new Error(`目录或文件不存在，或无法访问（${fresh.code}）：${fresh.path}`);
   if (fresh.decision === "direct") {
     await deps.launch(fresh.path, fresh.kind);

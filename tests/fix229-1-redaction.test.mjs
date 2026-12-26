@@ -9,12 +9,20 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { redactPrivateText } from '../shared/private-text-redaction.ts';
 
-const sha256 = (relative) => createHash('sha256').update(readFileSync(new URL(relative, import.meta.url))).digest('hex');
+/**
+ * R139 / C5: lock content, not checkout EOL policy. With .gitattributes the
+ * working tree is LF, and this normalization keeps the locks stable even if a
+ * legacy Windows checkout (core.autocrlf=true) still holds CRLF bytes.
+ */
+const sha256LfNormalized = (relative) => {
+  const text = readFileSync(new URL(relative, import.meta.url)).toString('utf8').replace(/\r\n?/g, '\n');
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+};
 
 test('229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte', () => {
   // R98 authoritative shared master (190312 bytes) supersedes the historical R76 hash; the vector fixture stays unchanged.
-  assert.equal(sha256('../shared/private-text-redaction.ts'), '28e5cc78f501d966bc3b5d29b51a0e6f54c498c1de214569d187a5075fa91c0f');
-  assert.equal(sha256('./fixtures/path-redaction-vectors.json'), 'dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d');
+  assert.equal(sha256LfNormalized('../shared/private-text-redaction.ts'), '28e5cc78f501d966bc3b5d29b51a0e6f54c498c1de214569d187a5075fa91c0f');
+  assert.equal(sha256LfNormalized('./fixtures/path-redaction-vectors.json'), 'dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d');
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/path-redaction-vectors.json', import.meta.url), 'utf8'));
   assert.equal(fixture.revision, '229-1');
   assert.equal(fixture.vectors.length, 560);

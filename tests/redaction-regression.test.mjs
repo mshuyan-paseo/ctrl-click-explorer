@@ -143,9 +143,10 @@ test('D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and
     assert.ok(message.includes('PGPASSWORD=[REDACTED]'), `key kept with redacted value: ${message}`);
     assert.ok(message.includes('contact'), `surrounding reason text kept: ${message}`);
     assert.ok(message.includes('[邮箱已隐藏]'), `email redacted with placeholder: ${message}`);
+    assert.ok(message.includes('目标路径：C:\\work\\report.md\n'), `R139 C1: clicked local target stays visible raw on its own line: ${message}`);
     // The external reason still goes through sanitizeUiError: other absolute
     // paths, email and prefix-glued credentials must stay invisible.
-    for (const forbidden of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'leaked.person@example.invalid', 'syntheticPGPASS789', 'C:\\']) {
+    for (const forbidden of ['Program Files', 'x86', 'Secret App', 'run.exe', "O'Brien", 'My Docs', 'annual report.txt', 'leaked.person@example.invalid', 'syntheticPGPASS789', 'C:\\Program Files', 'C:\\Users\\']) {
       assert.ok(!message.includes(forbidden), `UI toast must not leak ${forbidden}: ${message}`);
     }
   } finally {

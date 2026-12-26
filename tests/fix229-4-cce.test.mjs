@@ -24,7 +24,10 @@ const REFRESH = '插件已更新，请刷新界面后重试（未打开文件）
 const CHANGED = '目标已变化，请重新点击';
 
 async function withTempDir(run) {
-  const dir = mkdtempSync(join(tmpdir(), 'paseo-cce-229-4-'));
+  // Canonicalize the temp root: on hosts whose TEMP is exposed through an 8.3
+  // short name (e.g. ADMINI~1), realpath.native correctly returns the long path,
+  // which would otherwise make literal/real comparisons below fail spuriously.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'paseo-cce-229-4-')));
   try { return await run(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

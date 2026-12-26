@@ -52,8 +52,16 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
   assert.ok(
-    changeLog.slice(firstRecord).startsWith("- `2026-12-25`（派单 240-H / R98 共享脱敏母版同步"),
-    "the newest record is the 240-H / R98 redaction-master sync entry",
+    changeLog.slice(firstRecord).startsWith("- `2026-12-26`（R139 / 242 轮全量深审五项根治"),
+    "the newest record is the R139 / 242 audit five-item root-cause fix entry",
+  );
+  assert.ok(
+    changeLog.indexOf("R139 / 242 轮全量深审") < changeLog.indexOf("派单 240-H / R98"),
+    "the R139 five-item fix record is listed before the retained 240-H / R98 sync record",
+  );
+  assert.ok(
+    changeLog.indexOf("R139 / 242 轮全量深审") < changeLog.indexOf("审查 234-R83 修复"),
+    "the R139 record is listed before the prior R83 review-fix record",
   );
   assert.ok(
     changeLog.indexOf("派单 240-H / R98") < changeLog.indexOf("审查 234-R83 修复"),
