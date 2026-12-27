@@ -11,9 +11,9 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-test("R139 C4: package.json declares Node >=22.15.0, keeps version 0.5.7 and RELEASING documents the prerequisite", () => {
+test("R139 C4: package.json declares Node >=22.15.0, keeps released version 0.5.8 and RELEASING documents the prerequisite", () => {
   const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.5.7", "this hardening commit must not bump the plugin version");
+  assert.equal(pkg.version, "0.5.8", "released plugin version stays locked on main after v0.5.8 shipped R139");
   assert.equal(pkg.engines?.node, ">=22.15.0", "package.json must declare the Node floor for the real gates");
   const releasing = readFileSync(join(repoRoot, "RELEASING.md"), "utf8");
   assert.match(releasing, /Node\.js\s*`?>=\s*22\.15\.0`|Node\s*>=\s*22\.15\.0/, "RELEASING.md states the Node >=22.15.0 prerequisite");

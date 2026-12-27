@@ -31,10 +31,10 @@ test("R139 C5: .gitattributes fixes text files to LF and redaction hashes are st
   // Simulate the same tracked blobs materialized by a core.autocrlf=true checkout.
   const asCrlf = (bytes) => Buffer.from(Buffer.from(bytes).toString("utf8").replace(/\r\n?/g, "\n").replace(/\n/g, "\r\n"), "utf8");
   for (const [label, raw, expected] of [
-    ["master as checked out", master, "28e5cc78f501d966bc3b5d29b51a0e6f54c498c1de214569d187a5075fa91c0f"],
-    ["master with CRLF", asCrlf(master), "28e5cc78f501d966bc3b5d29b51a0e6f54c498c1de214569d187a5075fa91c0f"],
-    ["vectors as checked out", vectors, "dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d"],
-    ["vectors with CRLF", asCrlf(vectors), "dcb110af748cc42c63794c2e4fc6e9cf71c2c0580aa26a21a2a2e4971685524d"],
+    ["master as checked out", master, "b3781963ebe1a7f1499e0ac3f20822ee302c7f64422faff2eb8635321c5b7646"],
+    ["master with CRLF", asCrlf(master), "b3781963ebe1a7f1499e0ac3f20822ee302c7f64422faff2eb8635321c5b7646"],
+    ["vectors as checked out", vectors, "32d41b4f0b0aaafaa7ffbdff4da8b608f526ac70a7a36cb358a4187ab6884264"],
+    ["vectors with CRLF", asCrlf(vectors), "32d41b4f0b0aaafaa7ffbdff4da8b608f526ac70a7a36cb358a4187ab6884264"],
   ]) {
     assert.equal(sha256Lf(raw), expected, `${label} must hash to the LF-locked ${expected}`);
   }

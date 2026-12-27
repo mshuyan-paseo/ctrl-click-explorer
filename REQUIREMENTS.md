@@ -2,6 +2,7 @@
 
 - 插件 ID：`ctrl-click-explorer`
 - 最后更新：`2026-12-26`（现行状态：版本仍 `0.5.7`、SDK 基线仍 `0.22.4`；R139 r2 已按跨机独立审查 `242-CCE-r139-rev` 打回意见追加单笔根治：Y-01 `server/fs-probe.ts` 池状态机重建（`starting+busy+idle<=maxConcurrency` 全局硬不变量、starting worker 生成即绑定 Task、`pump()` 先清理 settled/过期队列且冷启动预算不足不派生、迟到 ready 立即销毁不入 idle），N=16 挂起压力红基线 `derivedPids=16/trackedAfter1200ms=12/aliveAfter1200ms=12` → 修复后仅 4 个初始 helper、无 warm 残留；S-01 真实 helper 强杀测试冷启动余量 500ms→5000ms 并记录请求/准备标记消除偶发误红；S-02 `index.server.ts` 卸载 cleanup 显式 `disposeDefaultFsProbe()` 并验证终止 warm helper。R139 r3 已根治公司-pc 发版门禁全量并发下 S-03 回归偶发误红并补齐 S-04 变异击杀：核查生产池峰值不变量仍成立（仅新增 `peakWorkers/totalSpawnedHelpers/exitedHelpers` 诊断计数，不放宽行为）；N=16 回归不再断言 `derivedPids===4` 或裸 `process.kill(pid,0)`，改为持续快照采样峰值≤4、累计派生≤8且远小于N=16、父进程真实 exit 事件与池追踪归零；新增 S-04 M1 交错近到期队列清理与 M2 冷启动超过 deadline 强杀确定性回归，临时破坏 M1/M2 均实测被新测试 exit1 杀死并逐字节恢复源码。功能分支 `feat/r139-242-audit-fixes`（父 `f1fcd58b97460b04ed07f053580791608fb47a56`）当前状态： `feat/r139-242-audit-fixes` 已按 R139 / 242 轮全量深审完成五项根治：C1 直链打开失败提示拆分固定标题、独立有界字面 `targetPath` 与脱敏后的外部 `reason`；C2 服务端 `stat`/`realpath` 采用有界并发（默认 4）、同路径 singleflight、2000ms 硬超时与独立可终止子进程隔离；C3 `verify:ui` 诚实标注宿主 DOM 为本地替身并补 390px/coarse pointer 真实浏览器触摸烟测；C4 `package.json` 仅增 `engines.node: ">=22.15.0"` 并同步 `RELEASING.md`；C5 新增 `.gitattributes` 固定 LF、脱敏母版哈希按 LF 归一。未修改 `version`、`package-lock.json`、`paseo-plugin.json`、共享母版或向量夹具，未安装/重载线上插件。现行契约与新增测试绑定见 REQ-18。历史摘要保留：`shared/private-text-redaction.ts` 已同步为经 R90 原子晋升的 R98 权威共享脱敏母版，190,312 字节、SHA-256 `28e5cc78f501d966bc3b5d29b51a0e6f54c498c1de214569d187a5075fa91c0f`，取代 v0.5.6 时点的 R76 母版（`8d87cd82…`、140098 字节，历史见 REQ-16）；`tests/fixtures/path-redaction-vectors.json` 维持 `revision:"229-1"`、189542 字节、SHA-256 `dcb110af…`、560 条向量不变。R98 按隐私优先允许分号续接的空格路径，夹在两条路径之间的诊断片段随跨度遮为 `[路径已隐藏]`；`tests/fix229-1-redaction.test.mjs:16` 母版哈希锁更新为 R98 完整哈希，`tests/redaction-regression.test.mjs:123`（D144-CE-03）保留全部隐私/邮箱/凭据零泄露与首尾诊断断言，仅适配夹心 `custom failure at` 字面期望并新增独立非邻近诊断正控。**240-F1 文档债已按源码核实收口**：`OVERVIEW.md:43` 现时态精确区分 `desktop-bridge-failed`（3 轮后警告/上报一次、保留仅设置页并继续后台重试，恢复 match 自动接管不重复注册设置页，恢复 mismatch 静默撤销设置页）与 `daemon-identity-failed`（3 轮后警告/上报一次、继续后台重试，但不保留/不注册任何设置页、监听或本地 UI，恢复 match 后才首次注册，最终 mismatch 保持零注册）。现行母版、测试绑定与身份失败契约见 REQ-17；REQ-16 及以前母版哈希与 v0.5.6/v0.5.5 版本表述均为历史时点记录。以下保留 `2026-12-24` v0.5.5 发布时点的原「最后更新」摘要原文，仅作历史溯源——v0.5.5 发布内容：可执行文件确认重设计 + 229-1 最终脱敏母版同步 + 审查 234-R83 修复：服务端唯一解析与单一分类函数，用户已决定 allowlist（已知安全类型直接打开、其余一律先确认）；无状态确认所见目标 `confirmedTarget`，仅按 ASCII `A-Z` 折叠大小写、不把 Kelvin `K`/Angstrom `Å` 等 Unicode 字符与 ASCII 或其他字母混同；`.pps` 是旧式二进制放映，已从直开表移除并一律确认，`.ppsx` 仍直开；`.sh`、启用宏 Office、Visio 宏绘图与 Access 先确认，旧式二进制 Office 八项显式豁免不变。`shared/private-text-redaction.ts` 已精准重同步为 229-1 最终母版（76101 字节、SHA-256 `70c3f6ab…`，含 `backOffCutInsidePlaceholder` 整 token 回退加固）与 `tests/fixtures/path-redaction-vectors.json`（SHA-256 `dcb110af…`，560 条）；邮箱遮蔽恒开、闭集 `@` 整段遮蔽，脱敏回归及隐私零泄漏断言未削弱。已同步 REQ-03、REQ-07、REQ-10–REQ-15、非目标、测试绑定与变更记录。发布前版本清单保持 `0.5.4` / SDK `0.22.4`，由原版 `scripts/release.mjs 0.5.5` 零绕过原子升级并发布 `v0.5.5`。）
+- R141 r15 现行共享脱敏同步说明（2026-12-27，分支 `chore/r141-sync-gates` 基于 `main` `3a8d8e53`，不升版本号、不发版）：本仓经母仓 `node scripts/sync-gates.mjs --apply --repos ctrl-click-explorer` 同步 R141 r15 母版 `shared/private-text-redaction.ts`（287,019 B，SHA-256 `b3781963ebe1a7f1499e0ac3f20822ee302c7f64422faff2eb8635321c5b7646`）与 1,892 条统一向量（619,511 B，SHA-256 `32d41b4f0b0aaafaa7ffbdff4da8b608f526ac70a7a36cb358a4187ab6884264`），并同步 `release.mjs`/`release-selftest.mjs` 发布门禁模板。上文最后更新摘要中的 R98 口径保留为历史时点记录；现行母版为 R141 r15（母仓 `8f8986c1`），`shared/ui-error.ts` 与 `server/log-sanitize.ts` 仍唯一委托该共享模块，业务源码零改动，运行时代码行为随母版收紧，需随下一次正式发版生效。测试侧同步 R141 r15 母版/向量哈希锁、向量计数 1,892 与代表向量存在性，并将发布后陈旧版本锁对齐已发布 `0.5.8`；绑定标题同步、隐私断言未削弱。
 - 维护规范：遵循 `paseo-island/requirements-spec.md`；凡需求新增、修改、纠偏或退役，须在同一次改动提交中同步更新本文件及对应自动化测试绑定。
 
 ## 需求条目
@@ -235,7 +236,7 @@
   - `tests/fix224b-cce.test.mjs` :: `CCE-02 224-B: the missing-target Ctrl+click prompt is bounded even for an extreme target path`
   - `tests/ui-e2e/verify-ui.mjs` :: `224-B CCE-01/02：服务端真实路径判定驱动确认并显示真实文件名；超长外部原因 toast 有界且像素可见`
   - `tests/fix-215b-email-redaction.test.mjs` :: `224-M CCE under 229-1: mixed-script IDN, punycode, version-prefixed domains and com1-like labels mask whole; only valid P2 package coordinates stay readable`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1/R141 CCE: the synced shared vector fixture carries all 1892 entries including the 224-M, 228-M, 229-1 and R141 r15 regressions`
 
 ### REQ-12：确认提示的路径透明、有界提示、宏格式与目录不误确认
 - 状态：`active`
@@ -287,7 +288,7 @@
 - 自动化验证：
   - `tests/fix228b-stage2-redaction.test.mjs` :: `228-B stage2 CCE: all three redaction exits replace a full PEM private-key block including its short final line with one [REDACTED]`
   - `tests/fix228b-stage2-redaction.test.mjs` :: `228-B stage2 CCE: unclosed/truncated PEM header is fail-closed on every exit; public CERTIFICATE material is not over-redacted`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1/R141 CCE: the synced shared vector fixture carries all 1892 entries including the 224-M, 228-M, 229-1 and R141 r15 regressions`
 
 ### REQ-14：同步 229-1 共享私有文本脱敏母版、闭集 `@` 整段遮蔽与 560 条向量契约
 - 状态：`active`
@@ -313,7 +314,7 @@
   - `tests/fix-215b-email-redaction.test.mjs` :: `218-B CCE under 229-1: icon asset-like @ spans mask whole; valid left-pad P2 coordinate stays readable`
   - `tests/fix-215b-email-redaction.test.mjs` :: `220-M CCE: sanitizeUiError, sanitizeUiLogLine and sanitizeLogLine handle quoted-@, domain-literal, Chinese suffix and .mov exactly`
   - `tests/fix-215b-email-redaction.test.mjs` :: `224-M CCE under 229-1: mixed-script IDN, punycode, version-prefixed domains and com1-like labels mask whole; only valid P2 package coordinates stay readable`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1/R141 CCE: the synced shared vector fixture carries all 1892 entries including the 224-M, 228-M, 229-1 and R141 r15 regressions`
   - `tests/redaction-regression.test.mjs` :: `D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and a PGPASSWORD value in the external reason but keeps the failure reason`
   - `tests/fix228b-stage2-redaction.test.mjs` :: `228-B stage2 CCE: all three redaction exits replace a full PEM private-key block including its short final line with one [REDACTED]`
 
@@ -364,7 +365,7 @@
 - 验证级别：`auto`
 - 自动化验证：
   - `tests/fix229-1-redaction.test.mjs` :: `229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte`
-  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions`
+  - `tests/fix-215b-email-redaction.test.mjs` :: `229-1/R141 CCE: the synced shared vector fixture carries all 1892 entries including the 224-M, 228-M, 229-1 and R141 r15 regressions`
   - `tests/doc-structure.test.mjs` :: `220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change record live in their authoritative sections`
 
 ### REQ-17：派单 240-H / R98 共享脱敏母版同步、真实出口契约适配与 240-F1 身份失败现时态校正
@@ -415,7 +416,7 @@
   - `tests/fix242-r139-c2-fs-bounds.test.mjs` :: `R139 C2: openLocalPathWithDeps propagates the stat timeout and never launches`
   - `tests/fix242-r139-c2-fs-probe.test.mjs` :: `R139 C2 fs-probe: a hung helper process is terminated at timeout and the next request gets a fresh worker`
   - `tests/ui-e2e/verify-ui.mjs` :: `R139 C3 窄屏触控边界：390px coarse pointer 下触摸点按打开，失败通知条保留字面目标并限制在视口内`
-  - `tests/fix242-r139-c4-engines.test.mjs` :: `R139 C4: package.json declares Node >=22.15.0, keeps version 0.5.7 and RELEASING documents the prerequisite`
+  - `tests/fix242-r139-c4-engines.test.mjs` :: `R139 C4: package.json declares Node >=22.15.0, keeps released version 0.5.8 and RELEASING documents the prerequisite`
   - `tests/fix242-r139-c5-lf.test.mjs` :: `R139 C5: .gitattributes fixes text files to LF and redaction hashes are stable across CRLF checkouts`
   - `tests/fix229-1-redaction.test.mjs` :: `229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte`
   - `tests/redaction-regression.test.mjs` :: `D144-CE-03: open-failure toast hides spaced/apostrophe paths, an email and a PGPASSWORD value in the external reason but keeps the failure reason`

@@ -202,13 +202,13 @@ test('224-M CCE under 229-1: mixed-script IDN, punycode, version-prefixed domain
   }
 });
 
-test('229-1 CCE: the synced shared vector fixture carries all 560 entries including the 224-M, 228-M and 229-1 regressions', () => {
+test('229-1/R141 CCE: the synced shared vector fixture carries all 1892 entries including the 224-M, 228-M, 229-1 and R141 r15 regressions', () => {
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/path-redaction-vectors.json', import.meta.url), 'utf8'));
   assert.equal(fixture.revision, '229-1');
   assert.equal(fixture.originalVectorCount, 487);
-  assert.equal(fixture.appendedVectorCount, 73);
+  assert.equal(fixture.appendedVectorCount, 1405);
   assert.equal(fixture.supersededPlaceholderNegativeCount, 32);
-  assert.equal(fixture.vectors.length, 560);
+  assert.equal(fixture.vectors.length, 1892);
   for (const id of [
     'd224-idn-mixed-vermoegensberater-period',
     'd224-version-prefixed-release-example-com',
@@ -234,5 +234,8 @@ test('229-1 CCE: the synced shared vector fixture carries all 560 entries includ
     'd229-network-nonprivate-unchanged',
   ]) {
     assert.ok(fixture.vectors.some((v) => v.id === id), `missing 229-1 vector ${id}`);
+  }
+  for (const id of ['r141-matrix-https-space', 'r141r15-fix14-w5']) {
+    assert.ok(fixture.vectors.some((v) => v.id === id), `missing R141 r15 vector ${id}`);
   }
 });
