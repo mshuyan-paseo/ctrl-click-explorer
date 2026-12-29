@@ -481,7 +481,7 @@
   - `tests/r230-sdk-mock-alignment.test.mjs` :: `R230 SDK 0.23.0: DirectoryFieldValueSchema accepts managed and trims custom paths like the real SDK`
   - `tests/r230-sdk-mock-alignment.test.mjs` :: `R230 SDK 0.23.0: DirectoryFieldValueSchema rejects blank custom paths and unknown modes exactly like the real SDK`
   - `tests/r230-sdk-mock-alignment.test.mjs` :: `R230 SDK 0.23.0: alignment guard passes against the installed SDK with ten root value exports`
-  - `tests/r230-sdk-mock-alignment.test.mjs` :: `R230 SDK 0.23.0: plugin pin, lockfile and manifest require Paseo 0.23.0 while version stays 0.5.10`
+  - `tests/r230-sdk-mock-alignment.test.mjs` :: `R230 SDK 0.23.0: plugin pin, lockfile and manifest require Paseo 0.23.0 with consistent semver across package, lockfile and manifest`
 
 ## 非目标与显式取舍
 

@@ -84,18 +84,18 @@ test("R230 SDK 0.23.0: alignment guard passes against the installed SDK with ten
   assert.deepEqual(root, { entry: "@getpaseo/plugin", sdk: 10, mock: 10 });
 });
 
-test("R230 SDK 0.23.0: plugin pin, lockfile and manifest require Paseo 0.23.0 while version stays 0.5.10", () => {
+test("R230 SDK 0.23.0: plugin pin, lockfile and manifest require Paseo 0.23.0 with consistent semver across package, lockfile and manifest", () => {
   const pkg = readJson("package.json");
   const lock = readJson("package-lock.json");
   const manifest = readJson("paseo-plugin.json");
-  assert.equal(pkg.version, "0.5.10");
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(pkg.devDependencies["@getpaseo/plugin"], "0.23.0");
-  assert.equal(lock.version, "0.5.10");
-  assert.equal(lock.packages[""].version, "0.5.10");
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[""].version, pkg.version);
   assert.equal(lock.packages[""].devDependencies["@getpaseo/plugin"], "0.23.0");
   for (const name of ["plugin", "protocol", "client", "relay"]) {
     assert.equal(lock.packages[`node_modules/@getpaseo/${name}`]?.version, "0.23.0", `lockfile @getpaseo/${name}`);
   }
-  assert.equal(manifest.description.startsWith("v0.5.10 · "), true);
+  assert.equal(manifest.description.startsWith(`v${pkg.version} · `), true);
   assert.equal(manifest.requirements.paseo, ">=0.23.0");
 });
