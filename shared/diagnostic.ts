@@ -17,6 +17,7 @@ import { z } from "zod";
  */
 export const desktopDiagnosticRpc = defineRpc({
   name: "desktop.diagnostic",
+  permissions: ["daemon.manage"],
   input: z.object({
     reason: z.enum([
       "bridge-invoke-missing",

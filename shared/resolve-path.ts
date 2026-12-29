@@ -4,6 +4,7 @@ import { TARGET_REASONS } from "./target-display.ts";
 
 export const resolveLocalPath = defineRpc({
   name: "local-path.resolve",
+  permissions: ["daemon.manage"],
   input: z.object({ path: z.string().min(3).max(32767) }),
   output: z.discriminatedUnion("exists", [
     z.object({

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 export const openLocalPath = defineRpc({
   name: "local-path.open",
+  permissions: ["daemon.manage"],
   input: z.object({
     path: z.string().min(3).max(32767),
     /** Actual target shown in the confirmation dialog (realPath ?? path), echoed only after consent. Anti-misclick witness, not authentication. */

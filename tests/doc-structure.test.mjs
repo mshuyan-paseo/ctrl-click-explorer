@@ -52,8 +52,12 @@ test("220-A CCE-218B-DOC-01: REQ-07 acceptance item 7 and the 218-B change recor
   const firstRecord = changeLog.search(/^- `\d{4}-\d{2}-\d{2}`/m);
   assert.ok(firstRecord >= 0, "change log contains dated records after the heading");
   assert.ok(
-    changeLog.slice(firstRecord).startsWith("- `2026-12-26`（R139 r3 发版门禁高负载失败根治 + S-04 M1/M2 变异击杀"),
-    "the newest record is the R139 r3 high-load S-03/S-04 entry",
+    changeLog.slice(firstRecord).startsWith("- `2026-12-30`（R230（Wave 2B）纯 `0.23.0` 收敛与显式 RPC 权限"),
+    "the newest record is the R230 Wave 2B SDK 0.23.0 / explicit RPC permissions entry",
+  );
+  assert.ok(
+    changeLog.indexOf("R230（Wave 2B）纯 `0.23.0` 收敛与显式 RPC 权限") < changeLog.indexOf("R139 r3 发版门禁高负载失败根治"),
+    "the R230 record is listed before the retained R139 r3 record",
   );
   assert.ok(
     changeLog.indexOf("R139 r3 发版门禁高负载失败根治") < changeLog.indexOf("R139 r2 / 跨机独立审查"),

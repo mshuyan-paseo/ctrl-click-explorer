@@ -66,6 +66,7 @@ export const pathMappingSettings = defineSettings({
 
 export const pathMappingsWatch = defineSubscription({
   name: "path-mappings.watch",
+  permissions: ["daemon.manage"],
   input: z.object({}),
   event: z.object({ mappings: z.array(z.object({ linux: z.string(), windows: z.string() })) }),
 });

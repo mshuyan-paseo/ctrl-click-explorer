@@ -3,13 +3,19 @@
  *
  * PROVENANCE (historical origin): behavior was mirrored from @getpaseo/plugin@0.20.3
  * dist/{rpc,settings,attachments,icons}.js VERBATIM (the root entry's dist JS is a real
- * implementation, not a stub). The export surface is exactly the 9 runtime value exports of
+ * implementation, not a stub). The export surface is exactly the 10 runtime value exports of
  * dist/index.d.ts; `definePlugin` (present in earlier drafts) did NOT exist in SDK 0.20.3
- * and was removed. Current host baseline: installed @getpaseo/plugin 0.22.4 (dispatch
- * 207-D re-check, 2026-12-24; alignment-guard PASS against the installed 0.22.4 package).
+ * and was removed. Current host baseline: installed @getpaseo/plugin 0.23.0 (R230
+ * re-check, 2026-12-30; alignment-guard PASS against the installed 0.23.0 package).
  * The alignment guard (alignment-guard.mjs) verifies this surface against the installed SDK.
  */
 import { z } from "zod";
+
+// --- re-export from @getpaseo/protocol/provider-config.js (0.23.0, lines 46-49) ---
+export const DirectoryFieldValueSchema = z.discriminatedUnion("mode", [
+    z.object({ mode: z.literal("managed") }),
+    z.object({ mode: z.literal("custom"), path: z.string().trim().min(1) }),
+]);
 
 // --- dist/rpc.js ---
 const RPC_NAME = /^[a-z][a-z0-9._-]*$/;
