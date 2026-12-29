@@ -20,9 +20,9 @@ const sha256LfNormalized = (relative) => {
 };
 
 test('229-1 CCE: synced private-text master and vector fixture match the 229-1 templates byte-for-byte', () => {
-  // R141 r15 authoritative shared master (287,019 LF bytes) supersedes the historical R76/R98 hashes; the
-  // unified vector fixture advances to 1,892 entries while revision/baseline metadata stay the 229-1 origin.
-  assert.equal(sha256LfNormalized('../shared/private-text-redaction.ts'), 'b3781963ebe1a7f1499e0ac3f20822ee302c7f64422faff2eb8635321c5b7646');
+  // R132 authoritative shared master a9fc4d76 (300,767 LF bytes, R142 v11) supersedes the historical R76/R98/R141
+  // r15 hashes; the unified vector fixture stays at 1,892 entries while revision/baseline metadata keep the 229-1 origin.
+  assert.equal(sha256LfNormalized('../shared/private-text-redaction.ts'), 'a9fc4d76ec8c6a8d0a1c81df5b0ec013699f26c8ef592fbf18f6aaaddda42379');
   assert.equal(sha256LfNormalized('./fixtures/path-redaction-vectors.json'), '32d41b4f0b0aaafaa7ffbdff4da8b608f526ac70a7a36cb358a4187ab6884264');
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/path-redaction-vectors.json', import.meta.url), 'utf8'));
   assert.equal(fixture.revision, '229-1');

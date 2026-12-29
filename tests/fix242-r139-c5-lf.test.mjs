@@ -31,8 +31,8 @@ test("R139 C5: .gitattributes fixes text files to LF and redaction hashes are st
   // Simulate the same tracked blobs materialized by a core.autocrlf=true checkout.
   const asCrlf = (bytes) => Buffer.from(Buffer.from(bytes).toString("utf8").replace(/\r\n?/g, "\n").replace(/\n/g, "\r\n"), "utf8");
   for (const [label, raw, expected] of [
-    ["master as checked out", master, "b3781963ebe1a7f1499e0ac3f20822ee302c7f64422faff2eb8635321c5b7646"],
-    ["master with CRLF", asCrlf(master), "b3781963ebe1a7f1499e0ac3f20822ee302c7f64422faff2eb8635321c5b7646"],
+    ["master as checked out", master, "a9fc4d76ec8c6a8d0a1c81df5b0ec013699f26c8ef592fbf18f6aaaddda42379"],
+    ["master with CRLF", asCrlf(master), "a9fc4d76ec8c6a8d0a1c81df5b0ec013699f26c8ef592fbf18f6aaaddda42379"],
     ["vectors as checked out", vectors, "32d41b4f0b0aaafaa7ffbdff4da8b608f526ac70a7a36cb358a4187ab6884264"],
     ["vectors with CRLF", asCrlf(vectors), "32d41b4f0b0aaafaa7ffbdff4da8b608f526ac70a7a36cb358a4187ab6884264"],
   ]) {
