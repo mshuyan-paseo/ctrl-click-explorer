@@ -181,12 +181,12 @@
 ### REQ-08：文档现时态 SDK 版本与代码一致
 - 状态：`active`
 - 来源：用户原始指令（2026-12-20 派单 51-D G4-02，依据 r1-audit-G4.md）。
-- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.23.0），清单运行底线与 `paseo-plugin.json` 的 `requirements.paseo` 一致（`>=0.23.0`），历史 changelog 原文保留。
+- 原始需求：维护者按 OVERVIEW/INSTALL 同步主机时，现时态 SDK 叙述应与 package.json 实际 pin 一致（0.23.1），清单运行底线与 `paseo-plugin.json` 的 `requirements.paseo` 一致（`>=0.23.0`），历史 changelog 原文保留。
 - 验收场景与真实宿主契约：
-  1. OVERVIEW 首段/身份确认段与 INSTALL 的 SDK 叙述为 `0.23.0`、Paseo 底线为 `>=0.23.0`，与 `package.json` devDependency 精确 pin `0.23.0`、`package-lock.json`（plugin/client/protocol/relay 均 `0.23.0`）、已安装 `node_modules/@getpaseo/*`（均 `0.23.0`）及 `paseo-plugin.json` 一致；v0.5.0/v0.5.2/v0.5.5/v0.5.7 等历史条目保留旧版本原文不改。
+  1. OVERVIEW 首段/身份确认段与 INSTALL 的 SDK 叙述为 `0.23.1`、Paseo 底线为 `>=0.23.0`，与 `package.json` devDependency 精确 pin `0.23.1`、`package-lock.json`（plugin/client/protocol/relay 均 `0.23.1`）、已安装 `node_modules/@getpaseo/*`（均 `0.23.1`）及 `paseo-plugin.json` 一致；v0.5.0/v0.5.2/v0.5.5/v0.5.7 等历史条目保留旧版本原文不改。
   2. 当前宿主锚点以 Paseo `0.23.0` 表述（渲染层 `data-message-id`、行内路径/行号规则）；`0.20.3`/`0.21.x`/`0.22.4` 只作为历史来源或“自…起未变”的沿革说明保留，不再作为现时态宿主版本。
 - 验证级别：`manual-only`
-- 自动化验证：无（文档一致性核对，现时态叙述与历史条目的区分无法由运行时单测完全覆盖；最近实测 2026-12-30 R230 人工核对 OVERVIEW.md / INSTALL.md 现时态 SDK 叙述为 `0.23.0`、底线 `>=0.23.0`，与 package.json `0.23.0`、package-lock 及已安装 `@getpaseo/plugin`/`client`/`protocol`/`relay` `0.23.0`、清单 `>=0.23.0` 一致，历史条目保留；check-docs 机器门禁同步 PASS；SDK 根导出/pin/lock/清单一致性另由 `tests/r230-sdk-mock-alignment.test.mjs` 自动回归）。
+- 自动化验证：无（文档一致性核对，现时态叙述与历史条目的区分无法由运行时单测完全覆盖；最近实测 2026-12-30 人工核对 OVERVIEW.md / INSTALL.md 现时态 SDK 叙述为 `0.23.1`、底线 `>=0.23.0`，与 package.json `0.23.1`、package-lock 及已安装 `@getpaseo/plugin`/`client`/`protocol`/`relay` `0.23.1`、清单 `>=0.23.0` 一致，历史条目保留；check-docs 机器门禁同步 PASS；SDK 根导出/pin/lock/清单一致性另由 `tests/r230-sdk-mock-alignment.test.mjs` 自动回归）。
 - 无法自动化的具体原因：文档现时态叙述与历史条目的区分属语义核对，确定性脚本门禁（check-requirements）校验结构而非文档措辞。
 
 ### REQ-09：权威需求档案结构与文档字节完整性（派单 220-A）
