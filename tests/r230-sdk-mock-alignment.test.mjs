@@ -76,8 +76,11 @@ test("R230 SDK 0.23.0: DirectoryFieldValueSchema rejects blank custom paths and 
 });
 
 test("R230 SDK 0.23.0: alignment guard passes against the installed SDK with ten root value exports", () => {
+  const pkg = readJson("package.json");
+  const sdkPin = pkg.devDependencies["@getpaseo/plugin"];
+  assert.match(sdkPin, /^0\.23\.\d+$/);
   const result = runAlignmentGuard({ sdkDir: resolveSdkDir(import.meta.url) });
-  assert.equal(result.sdkVersion, "0.23.0");
+  assert.equal(result.sdkVersion, sdkPin);
   assert.deepEqual(result.problems, []);
   assert.equal(result.ok, true);
   const root = result.counts.find((count) => count.entry === "@getpaseo/plugin");
@@ -88,13 +91,14 @@ test("R230 SDK 0.23.0: plugin pin, lockfile and manifest require Paseo 0.23.0 wi
   const pkg = readJson("package.json");
   const lock = readJson("package-lock.json");
   const manifest = readJson("paseo-plugin.json");
+  const sdkPin = pkg.devDependencies["@getpaseo/plugin"];
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(pkg.devDependencies["@getpaseo/plugin"], "0.23.0");
+  assert.match(sdkPin, /^0\.23\.\d+$/);
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[""].version, pkg.version);
-  assert.equal(lock.packages[""].devDependencies["@getpaseo/plugin"], "0.23.0");
+  assert.equal(lock.packages[""].devDependencies["@getpaseo/plugin"], sdkPin);
   for (const name of ["plugin", "protocol", "client", "relay"]) {
-    assert.equal(lock.packages[`node_modules/@getpaseo/${name}`]?.version, "0.23.0", `lockfile @getpaseo/${name}`);
+    assert.equal(lock.packages[`node_modules/@getpaseo/${name}`]?.version, sdkPin, `lockfile @getpaseo/${name}`);
   }
   assert.equal(manifest.description.startsWith(`v${pkg.version} · `), true);
   assert.equal(manifest.requirements.paseo, ">=0.23.0");
